@@ -3,7 +3,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, relative, sep } from 'node:path';
-import { aliasRuns, type AgentStatus, type ContextUse, type FeedEntry, type FeedTurn, type SubagentRow } from '@harness/shared';
+import { aliasRuns, transportError, type AgentStatus, type ContextUse, type FeedEntry, type FeedTurn, type SubagentRow } from '@harness/shared';
 import { configuredAlias } from './claudeFiles.js';
 import { sqlOf } from './sql.js';
 
@@ -471,6 +471,29 @@ export function errorOf(entries: Entry[]): string | null {
     if (e.type === 'user' && !e.isMeta && !machineOrigin(e)) return null;
   }
   return null;
+}
+
+/**
+ * The error as it should be read: a transport failure through a proxy on THIS
+ * machine is the proxy failing, and Claude Code's text does not say so — a
+ * `ZlibError` names the local URL without calling it a proxy, and
+ * `ECONNREFUSED` names nothing at all, which sends people to Anthropic's status
+ * page for an outage that is a process on their own machine.
+ *
+ * Loopback only: a remote base URL may be a gateway somebody else runs, and
+ * naming it adds nothing the error does not already imply.
+ */
+export function viaProxy(error: string | null, baseUrl: string | null): string | null {
+  if (error === null || baseUrl === null || !transportError(error)) return error;
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    return error;
+  }
+  const name = url.hostname.replace(/^\[|\]$/g, '');
+  if (!(name === 'localhost' || name === '::1' || name.startsWith('127.'))) return error;
+  return `${error} — the local proxy at ${url.host} (ANTHROPIC_BASE_URL) failed, not Anthropic`;
 }
 
 /** Aliases `/goal` accepts for removing the goal. */

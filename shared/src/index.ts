@@ -290,6 +290,25 @@ export interface AgentRow {
   stalled: boolean;
 }
 
+/**
+ * The request never got an answer: the connection failed, or the body arrived
+ * unreadable. Measured over every transcript on the machine this was written
+ * on: 60 `ECONNREFUSED` and 2 `ZlibError`, against 9 upstream 502s — and both
+ * of the first two came from a local proxy in `ANTHROPIC_BASE_URL`, not from
+ * Anthropic. Neither of their texts says so, and `ECONNREFUSED`'s names no URL.
+ */
+const TRANSPORT_ERROR = /ECONNREFUSED|ECONNRESET|ETIMEDOUT|EPIPE|ZlibError|socket hang up|fetch failed|Connection (?:refused|closed|error)/i;
+
+export const transportError = (error: string): boolean => TRANSPORT_ERROR.test(error);
+
+/**
+ * Worth sending `continue` for: a transport failure, or the API answering that
+ * it is overloaded or down. A usage limit or an expired login is not — the next
+ * request meets the same wall, so it gets no retry button.
+ */
+export const retryable = (error: string): boolean =>
+  transportError(error) || /\b5\d\d\b|overloaded/i.test(error);
+
 // ---------------------------------------------------------------------------
 // Feed
 // ---------------------------------------------------------------------------

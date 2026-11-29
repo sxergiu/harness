@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { aliasRuns, bashMode, sameAccount } from '@harness/shared';
+import { aliasRuns, bashMode, retryable, sameAccount } from '@harness/shared';
 import { parse as parseAccounts, rowFor, statusOf } from './account.js';
 import { ASIDE_PREFIX, RUN_FORK, asideName, freshEntries } from './aside.js';
 import { dormantSession, launchStalled, seedCwd } from './board.js';
@@ -26,7 +26,7 @@ import { argsFor, DEFAULT_RULES, flatten, modelFrom, resumeArgs, rulesFor, runAr
 import { parse as parseShades } from './shades.js';
 import {
   aliasDisproven, contextOf, effortDisproven, effortOf, feedTurns, goalOf, modelOf, slugForCwd,
-  windowFor, type Entry,
+  viaProxy, windowFor, type Entry,
 } from './transcript.js';
 import { answerOf, digestOf } from './summary.js';
 import { install, isNewer, sameDir } from './update.js';
@@ -916,6 +916,35 @@ test('the folder list only appends, removes every spelling of one, and keeps the
   // A shape we would have to guess about is never written over.
   assert.equal(withDirectory({ permissions: { additionalDirectories: '/w' } }, '/x', true, 'darwin'), null);
   assert.equal(directoriesIn({ permissions: { additionalDirectories: [1] } }), null);
+});
+
+// -- a transport error through a local proxy names the proxy ---------------
+// Both texts are verbatim off real transcripts. Wrong here is silent: the row
+// still shows an error, it just sends the reader to Anthropic for a process on
+// their own machine.
+
+test('a transport error through a LOOPBACK base url blames the proxy, and nothing else does', () => {
+  const refused = 'API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)';
+  const zlib = 'API Error: ZlibError fetching "http://127.0.0.1:8787/w/claude/v1/messages?beta=true".';
+  const local = 'http://127.0.0.1:8787/w/claude';
+  assert.match(viaProxy(refused, local) ?? '', /local proxy at 127\.0\.0\.1:8787 .* not Anthropic$/);
+  assert.match(viaProxy(zlib, 'http://localhost:8787') ?? '', /local proxy at localhost:8787/);
+  assert.match(viaProxy(zlib, 'http://[::1]:8787') ?? '', /local proxy at \[::1\]:8787/);
+  // A remote gateway, no base url, or an error the proxy did not cause: as written.
+  assert.equal(viaProxy(refused, 'https://gateway.example.com'), refused);
+  assert.equal(viaProxy(refused, null), refused);
+  const limit = "You've hit your session limit · resets 6:50pm (Europe/Bucharest)";
+  assert.equal(viaProxy(limit, local), limit);
+  assert.equal(viaProxy(null, local), null);
+  assert.equal(viaProxy(refused, 'not a url'), refused);
+});
+
+test('only an error the next request might not meet again is retryable', () => {
+  assert.ok(retryable('API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)'));
+  assert.ok(retryable('API Error: 502 Upstream service error. This is a server-side issue, usually temporary'));
+  assert.ok(retryable('API Error: Overloaded'));
+  assert.ok(!retryable("You've hit your session limit · resets 6:50pm (Europe/Bucharest)"));
+  assert.ok(!retryable('Not logged in · Please run /login'));
 });
 
 test('a pref it cannot read is never chosen, and the rest still apply', () => {

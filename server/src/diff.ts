@@ -277,6 +277,62 @@ export function within(root: string, path: string): boolean {
 export async function readAgentFile(
   cwd: string, requested: string, touched: string[],
 ): Promise<FileContent | FileCandidates> {
+  const path = await resolveAgentFile(cwd, requested, touched);
+  if (typeof path !== 'string') return path;
+  const ext = extname(path).toLowerCase();
+  const image = IMAGE_TYPES[ext] ?? null;
+  if (image === null && UNDRAWABLE_IMAGES.has(ext)) {
+    throw new Error(`a ${ext.slice(1)} image is not one a browser can show`);
+  }
+  return {
+    path,
+    relPath: relOf(cwd, path),
+    language: image ? null : LANGUAGES[ext] ?? null,
+    // The bytes come from `readAgentImage`, through the same check as this.
+    content: image ? '' : readCapped(path),
+    image,
+  };
+}
+
+/**
+ * Image files the browser draws, by extension — the content type the raw route
+ * serves them under, and so the only types it ever serves.
+ */
+const IMAGE_TYPES: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  '.bmp': 'image/bmp',
+  '.ico': 'image/x-icon',
+  '.svg': 'image/svg+xml',
+};
+
+/** Images read as UTF-8 come back as replacement characters; these get a note instead. */
+const UNDRAWABLE_IMAGES = new Set(['.tif', '.tiff', '.heic', '.heif', '.psd', '.raw']);
+
+/**
+ * An image's bytes, for the panel's `<img>`. Through `resolveAgentFile` like
+ * every read, and only for the types above — the content type is OURS, from
+ * the extension, never sniffed from the file.
+ */
+export async function readAgentImage(
+  cwd: string, requested: string, touched: string[],
+): Promise<{ type: string; data: Buffer }> {
+  const path = await resolveAgentFile(cwd, requested, touched);
+  if (typeof path !== 'string') throw new Error('that reference names several files');
+  const type = IMAGE_TYPES[extname(path).toLowerCase()];
+  if (!type) throw new Error('that file is not an image');
+  capped(path);
+  return { type, data: readFileSync(path) };
+}
+
+/** The one resolution and containment check every read of an agent's file goes through. */
+async function resolveAgentFile(
+  cwd: string, requested: string, touched: string[],
+): Promise<string | FileCandidates> {
   if (!requested || requested.includes('\0')) throw new Error('no path given');
   // One spelling: Claude Code records the odd `C:/…` beside `C:\…`, and a raw
   // comparison refused the agent's own write outside its cwd as "outside".
@@ -299,13 +355,7 @@ export async function readAgentFile(
 
   const why = refusal(cwd, path, admitted);
   if (why) throw new Error(why);
-
-  return {
-    path,
-    relPath: relOf(cwd, path),
-    language: LANGUAGES[extname(path).toLowerCase()] ?? null,
-    content: readCapped(path),
-  };
+  return path;
 }
 
 /** Why `path` may not be served, or null if it may — the one containment check. */
@@ -370,6 +420,12 @@ async function listed(cwd: string): Promise<string[]> {
  * than it has ever been here.
  */
 function readCapped(path: string): string {
+  capped(path);
+  return readFileSync(path, 'utf8');
+}
+
+/** Throws the reader-facing reason a file may not be read; returns if it may. */
+function capped(path: string): void {
   if (!existsSync(path)) throw new Error('this file is no longer on disk');
   const stat = statSync(path);
   // Without this a directory reaches `readFileSync` and comes back as a raw
@@ -379,5 +435,4 @@ function readCapped(path: string): string {
   if (size > MAX_DIFF_BYTES) {
     throw new Error(`file is ${(size / 1024 / 1024).toFixed(1)} MB — too large to read`);
   }
-  return readFileSync(path, 'utf8');
 }

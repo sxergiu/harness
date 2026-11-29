@@ -594,7 +594,10 @@ export interface FileContent {
   relPath: string;
   /** Highlight.js language id, from the same table `DiffFile.language` uses. */
   language: string | null;
+  /** Empty for an image, whose bytes come from the file route's `raw` twin. */
   content: string;
+  /** The content type an image file is served under; null for text. */
+  image: string | null;
 }
 
 /**

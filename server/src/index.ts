@@ -24,7 +24,7 @@ import {
   grantPermissions, hold, installClaudeFiles, mayTrust, permissionsState, pinnedAlias,
   setDirectory, setPinnedAlias, settleSettings, trustFolder, type PermissionsOutcome,
 } from './claudeFiles.js';
-import { buildAgentDiff, readAgentFile, touchedPaths } from './diff.js';
+import { buildAgentDiff, readAgentFile, readAgentImage, touchedPaths } from './diff.js';
 import { Herdr, shellTail } from './herdr.js';
 import { herdrRuleState, installHerdrRule, type HerdrRuleOutcome } from './herdrRules.js';
 import { History } from './history.js';
@@ -485,6 +485,31 @@ app.get<{ Params: { paneId: string }; Querystring: { path?: string } }>(
         req.query.path ?? '',
         touchedPaths(board.entries(req.params.paneId)),
       )) satisfies FileContent | FileCandidates;
+    } catch (err) {
+      return reply.code(409).send({ error: (err as Error).message });
+    }
+  },
+);
+
+/**
+ * An image file's bytes, for the file panel's `<img>` — through the same
+ * containment check as the text read above. SVG can carry script, so it is
+ * served under `sandbox`: drawn by `<img>` none runs anyway, and opened at this
+ * URL directly none runs either.
+ */
+app.get<{ Params: { paneId: string }; Querystring: { path?: string } }>(
+  '/api/agents/:paneId/file/raw',
+  async (req, reply) => {
+    const row = board.row(req.params.paneId);
+    if (!row) return reply.code(404).send({ error: 'no such agent' });
+    try {
+      const img = await readAgentImage(row.cwd, req.query.path ?? '', touchedPaths(board.entries(req.params.paneId)));
+      return reply
+        .type(img.type)
+        .header('Content-Security-Policy', 'sandbox')
+        .header('X-Content-Type-Options', 'nosniff')
+        .header('Cache-Control', 'no-store')
+        .send(img.data);
     } catch (err) {
       return reply.code(409).send({ error: (err as Error).message });
     }

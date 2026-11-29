@@ -1122,9 +1122,9 @@ export class Herdr {
       .slice(0, 200);
   }
 
-  toast(title: string, body: string, urgent: boolean): Promise<unknown> {
+  toast(title: string, body: string, urgent: boolean, sound: boolean): Promise<unknown> {
     return this.request('notification.show', {
-      title, body, sound: urgent ? 'request' : 'done', position: 'top-right',
+      title, body, sound: !sound ? 'none' : urgent ? 'request' : 'done', position: 'top-right',
     });
   }
 }

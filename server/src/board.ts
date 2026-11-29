@@ -8,8 +8,9 @@ import { settleSettings } from './claudeFiles.js';
 import { touchedPaths } from './diff.js';
 import { asStatus, type Herdr, type PaneInfo } from './herdr.js';
 import type { History } from './history.js';
-import { notify } from './notify.js';
+import { notify, type Notification } from './notify.js';
 import { PING_AGENT } from './ping.js';
+import type { PrefsStore } from './prefs.js';
 import type { Projects } from './projects.js';
 import type { Shades } from './shades.js';
 import { SUMMARY_AGENT } from './summary.js';
@@ -199,6 +200,8 @@ export class Board {
     private readonly projects: Projects,
     /** Each row's hand-set tint. Applied in `agents()` — see the note there. */
     private readonly shades: Shades,
+    /** Read per notification, so the sound switch applies from the next one. */
+    private readonly prefs: PrefsStore,
     private readonly onChange: () => void,
     /**
      * The session on this pane is over — the pane closed, or `/clear` started a
@@ -690,7 +693,7 @@ export class Board {
       // Announced on the transition only, and never for what was already on
       // disk when the harness started.
       if (this.started && row.error && row.error !== prev?.error) {
-        notify(this.herdr, { title: `${row.name} hit an error`, body: row.error, urgent: true });
+        this.notify({ title: `${row.name} hit an error`, body: row.error, urgent: true });
       }
       this.syncName(p, desired, existing);
     }
@@ -717,7 +720,7 @@ export class Board {
       forgetChromeDialog(paneId);
       this.onSessionGone(paneId);
       if (this.started && !old.stalled) {
-        notify(this.herdr, {
+        this.notify({
           title: `${old.name} exited`,
           body: `${old.repo} · the pane is gone`,
           urgent: true,
@@ -752,15 +755,19 @@ export class Board {
     return seed;
   }
 
+  private notify(n: Notification): void {
+    notify(this.herdr, n, this.prefs.get().sound !== false);
+  }
+
   private announce(row: AgentRow): void {
     if (row.status === 'blocked') {
-      notify(this.herdr, {
+      this.notify({
         title: `${row.name} is blocked`,
         body: row.activity ?? `${row.repo} · waiting on you`,
         urgent: true,
       });
     } else if (row.status === 'done') {
-      notify(this.herdr, {
+      this.notify({
         title: `${row.name} finished`,
         body: row.todo ?? row.activity ?? row.repo,
         urgent: false,

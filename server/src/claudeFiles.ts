@@ -489,6 +489,15 @@ function replaceSettings(settings: Record<string, unknown>): void {
 }
 
 /**
+ * Where a picture pasted into a prompt is written for the agent to `Read`. It
+ * is outside every agent's cwd, and measured with only project settings
+ * loaded, a `Read` there is DENIED — in a pane, a permission prompt on every
+ * paste. This rule admitted the same read with none.
+ */
+export const PASTES_DIR = join(homedir(), '.harness', 'pastes');
+const PASTES_READ = 'Read(~/.harness/pastes/**)';
+
+/**
  * What agents are allowed without asking. README promises nothing is gated,
  * and that is only true once these are in `permissions.allow`: on a machine
  * that never added them, every agent the cockpit starts stops at every edit
@@ -496,13 +505,20 @@ function replaceSettings(settings: Record<string, unknown>): void {
  * `PowerShell` tool as well as `Bash`, so allowing `Bash` alone there still
  * asks at most of them.
  */
-export const GRANTED: readonly string[] = process.platform === 'win32'
-  ? ['Write', 'Edit', 'Bash', 'PowerShell']
-  : ['Write', 'Edit', 'Bash'];
+export const GRANTED: readonly string[] = [
+  ...(process.platform === 'win32' ? ['Write', 'Edit', 'Bash', 'PowerShell'] : ['Write', 'Edit', 'Bash']),
+  PASTES_READ,
+];
 
-/** `T` and `T(*)` are the two spellings of all of a tool. */
-const wholeTool = (rule: unknown, tool: string): boolean =>
-  rule === tool || rule === `${tool}(*)`;
+/**
+ * Whether `rule` covers `granted`: the same rule, or all of its tool — `T` and
+ * `T(*)` are the two spellings of that. So an allow of the whole `Read` already
+ * grants the pastes, and a whole-tool deny of it overrides them.
+ */
+const covers = (rule: unknown, granted: string): boolean => {
+  const tool = granted.replace(/\(.*\)$/, '');
+  return rule === granted || rule === tool || rule === `${tool}(*)`;
+};
 
 /**
  * The merge, pure because a wrong one is silent: dropping or reordering an
@@ -530,9 +546,9 @@ export function grantOf(
   const ask = list('ask');
   if (allow === null || deny === null || ask === null) return null;
 
-  const missing = tools.filter((t) => !allow.some((r) => wholeTool(r, t)));
+  const missing = tools.filter((t) => !allow.some((r) => covers(r, t)));
   const overridden = [...deny, ...ask]
-    .filter((r): r is string => tools.some((t) => wholeTool(r, t)));
+    .filter((r): r is string => tools.some((t) => covers(r, t)));
   return {
     missing,
     overridden,

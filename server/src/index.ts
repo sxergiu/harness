@@ -41,6 +41,7 @@ import {
   modelDefault, resumeArgs, rulesAreDefault, rulesText, setModelDefault, setRules, startArgs,
 } from './rules.js';
 import { Ping } from './ping.js';
+import { PASTE_MAX_BYTES, PASTE_TYPES, savePaste } from './pastes.js';
 import { Summaries } from './summary.js';
 import { Transcripts, feedTurns, imageOf, subagentPathFor, subagentRows } from './transcript.js';
 import { checkDue, checkForUpdate, install, isNewer, lastCheck, latestVersion, updatable } from './update.js';
@@ -490,6 +491,29 @@ app.get<{ Params: { paneId: string }; Querystring: { path?: string } }>(
     }
   },
 );
+
+// A pasted picture arrives as its own bytes, typed by the browser; nothing else
+// here is sent as anything but JSON.
+app.addContentTypeParser(PASTE_TYPES, { parseAs: 'buffer', bodyLimit: PASTE_MAX_BYTES }, (_req, body, done) => {
+  done(null, body);
+});
+
+/**
+ * A picture pasted into a prompt box, written under `~/.harness/pastes` for the
+ * agent to `Read` — the answer is the path the prompt names. Behind `origin.ts`
+ * like every route.
+ */
+app.post('/api/pastes', async (req, reply) => {
+  const type = (req.headers['content-type'] ?? '').split(';')[0]!.trim();
+  if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+    return reply.code(400).send({ error: 'that paste held no picture' });
+  }
+  try {
+    return { path: savePaste(type, req.body) };
+  } catch (err) {
+    return reply.code(415).send({ error: (err as Error).message });
+  }
+});
 
 /**
  * An image file's bytes, for the file panel's `<img>` — through the same

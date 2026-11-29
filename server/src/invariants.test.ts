@@ -742,6 +742,16 @@ test('the tool grant only appends, and keeps everything of the human\'s own', ()
   assert.equal(grantOf([], tools), null);
 });
 
+test('a path-scoped grant is covered by all of its tool, and overridden by all of it', () => {
+  const pastes = ['Read(~/.harness/pastes/**)'];
+  assert.deepEqual(grantOf({ permissions: { allow: ['Read(*)'] } }, pastes)!.missing, []);
+  assert.deepEqual(grantOf({ permissions: { allow: ['Read'] } }, pastes)!.missing, []);
+  assert.deepEqual(grantOf({ permissions: { allow: ['Read(src/**)'] } }, pastes)!.missing, pastes);
+  assert.deepEqual(grantOf({ permissions: { deny: ['Read'] } }, pastes)!.overridden, ['Read']);
+  // Another narrowed Read rule is the human's own and says nothing about this one.
+  assert.deepEqual(grantOf({ permissions: { deny: ['Read(.env)'] } }, pastes)!.overridden, []);
+});
+
 test('the model is read past a subagent, whose requests are its own', () => {
   const entries: Entry[] = [
     { type: 'assistant', message: { model: 'claude-opus-5' } },

@@ -33,6 +33,12 @@ export function App(): React.ReactElement {
   const { theme, toggle: toggleTheme } = useTheme(state.prefs);
   const copyOnSelect = useCopyOnSelect(state.prefs);
   /**
+   * Read straight off the broadcast, with no copy of its own: the server is what
+   * plays the sound, so a click it never took changed nothing, and the switch
+   * must not say it did.
+   */
+  const soundOn = state.prefs?.sound !== false;
+  /**
    * Held here rather than in the agent view: the panel is docked to this column,
    * and the agent view remounts on every `/clear`, which would drop it.
    */
@@ -222,6 +228,12 @@ export function App(): React.ReactElement {
                 onClick={copyOnSelect.toggle}
               />
               <IconButton
+                label="♪"
+                title={`Notification sounds: ${soundOn ? 'on' : 'off'} — the alerts still appear either way`}
+                on={soundOn}
+                onClick={() => void post('/api/prefs', { sound: !soundOn }).catch((e: Error) => setError(e.message))}
+              />
+              <IconButton
                 label="⚙"
                 title={state.update?.available
                   ? `${state.update.latest} is out — settings has the update`
@@ -230,7 +242,7 @@ export function App(): React.ReactElement {
                 onClick={() => setSettingsOpen((s) => !s)}
               />
               <IconButton
-                label="⏻"
+                label={<PowerIcon />}
                 title="Quit the harness — the agents keep running"
                 onClick={() => setConfirmQuit(true)}
               />
@@ -1588,9 +1600,31 @@ function NameEditor(
   );
 }
 
+/**
+ * ⏻, drawn rather than typed: U+23FB is in none of the page's monospace fonts
+ * and Windows' fallback has no glyph for it either, so it rendered as `?` there.
+ * The other header glyphs are in every platform's fonts and stay text.
+ */
+function PowerIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      className="inline-block h-[1em] w-[1em] align-[-0.125em]"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <path d="M8 2.5v5" />
+      <path d="M4.6 4.6a5 5 0 1 0 6.8 0" />
+    </svg>
+  );
+}
+
 function IconButton(
   { label, title, onClick, on = false, marked = false, className = '' }: {
-    label: string;
+    label: React.ReactNode;
     title: string;
     onClick: () => void;
     /** Lit as though hovered, for a button that is a switch. */

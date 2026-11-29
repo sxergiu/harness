@@ -7,7 +7,8 @@ import type { Herdr } from './herdr.js';
  * you are in the terminal.
  *
  * Deliberately never suppressed. An agent going blocked while its own view is
- * open still notifies — that was offered as an option and declined.
+ * open still notifies — that was offered as an option and declined. `sound`
+ * false mutes it and nothing more: the alert and the toast still appear.
  */
 
 export interface Notification {
@@ -16,8 +17,8 @@ export interface Notification {
   urgent?: boolean;
 }
 
-export function notify(herdr: Herdr, n: Notification): void {
-  void herdr.toast(n.title, n.body, n.urgent ?? false).catch(() => {
+export function notify(herdr: Herdr, n: Notification, sound: boolean): void {
+  void herdr.toast(n.title, n.body, n.urgent ?? false, sound).catch(() => {
     /* Herdr may be mid-reconnect; the native alert still lands */
   });
 
@@ -27,9 +28,11 @@ export function notify(herdr: Herdr, n: Notification): void {
       `with title "${escapeAppleScript(n.title)}"`;
     detached('osascript', ['-e', script]);
 
-    detached('afplay', [
-      n.urgent ? '/System/Library/Sounds/Sosumi.aiff' : '/System/Library/Sounds/Glass.aiff',
-    ]);
+    if (sound) {
+      detached('afplay', [
+        n.urgent ? '/System/Library/Sounds/Sosumi.aiff' : '/System/Library/Sounds/Glass.aiff',
+      ]);
+    }
   } else if (process.platform === 'linux') {
     // Never run — `os` in package.json kept npm from installing here at all
     // until recently, and this branch is the part of the platform work that no
@@ -46,8 +49,7 @@ export function notify(herdr: Herdr, n: Notification): void {
     // A desktop that ships no player, or no freedesktop sound theme, costs the
     // sound and nothing else — which is why this is a separate spawn rather
     // than something the notification waits on.
-    const sound = n.urgent ? 'dialog-warning' : 'complete';
-    detached('canberra-gtk-play', ['-i', sound]);
+    if (sound) detached('canberra-gtk-play', ['-i', n.urgent ? 'dialog-warning' : 'complete']);
   }
 
   // Windows deliberately has no branch. There is no dependency-free way to raise

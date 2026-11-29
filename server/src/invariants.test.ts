@@ -919,14 +919,17 @@ test('the folder list only appends, removes every spelling of one, and keeps the
 });
 
 test('a pref it cannot read is never chosen, and the rest still apply', () => {
-  const none = { theme: null, copyOnSelect: null };
-  assert.deepEqual(parsePrefs('{"version":1,"theme":"light","copyOnSelect":"on"}'), { theme: 'light', copyOnSelect: null });
+  const none = { theme: null, copyOnSelect: null, sound: null };
+  assert.deepEqual(
+    parsePrefs('{"version":1,"theme":"light","copyOnSelect":"on","sound":false}'),
+    { theme: 'light', copyOnSelect: null, sound: false },
+  );
   assert.deepEqual(parsePrefs('{"version":2,"theme":"light"}'), none);
   assert.deepEqual(parsePrefs('[]'), none);
   // A patch changes only what it names, and a `version` in it is not a pref.
   assert.deepEqual(
-    mergePrefs({ theme: 'dark', copyOnSelect: true }, { copyOnSelect: false, version: 9 }),
-    { theme: 'dark', copyOnSelect: false },
+    mergePrefs({ theme: 'dark', copyOnSelect: true, sound: null }, { copyOnSelect: false, version: 9 }),
+    { theme: 'dark', copyOnSelect: false, sound: null },
   );
 });
 

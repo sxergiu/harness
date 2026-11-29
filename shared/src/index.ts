@@ -871,11 +871,13 @@ export interface SettingsView {
  * own storage is per-origin: the dev page on 4374, the built one on 4373, and
  * `localhost` against `127.0.0.1` each held a separate copy, so a choice made in
  * one was simply absent in the next. Null is never chosen — the theme then
- * follows the OS, and copying stays off.
+ * follows the OS, copying stays off, and notifications play their sound.
  */
 export interface Prefs {
   theme: 'light' | 'dark' | null;
   copyOnSelect: boolean | null;
+  /** Off mutes the sound only: the alert and the Herdr toast still appear. */
+  sound: boolean | null;
 }
 
 // ---------------------------------------------------------------------------

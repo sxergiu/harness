@@ -4,8 +4,8 @@ import { dirname, join } from 'node:path';
 import type { Prefs } from '@harness/shared';
 
 /**
- * The page's own switches — theme and copy-on-select — held here rather than in
- * the browser, whose storage is per ORIGIN: see `Prefs`.
+ * The page's own switches — theme, copy-on-select and sound — held here rather
+ * than in the browser, whose storage is per ORIGIN: see `Prefs`.
  *
  * Takes `shades.json`'s tolerant policy, per field: nothing is authorized by
  * this file, so a value it cannot read is simply never chosen, and the rest
@@ -16,7 +16,7 @@ const PATH = join(homedir(), '.harness', 'prefs.json');
 const VERSION = 1;
 
 export class PrefsStore {
-  private prefs: Prefs = { theme: null, copyOnSelect: null };
+  private prefs: Prefs = { theme: null, copyOnSelect: null, sound: null };
 
   constructor() {
     try {
@@ -44,7 +44,7 @@ export class PrefsStore {
 
 export function parse(text: string): Prefs {
   const doc = JSON.parse(text) as unknown;
-  const none: Prefs = { theme: null, copyOnSelect: null };
+  const none: Prefs = { theme: null, copyOnSelect: null, sound: null };
   if (typeof doc !== 'object' || doc === null) return none;
   return (doc as { version?: unknown }).version === VERSION ? merge(none, doc) : none;
 }
@@ -53,8 +53,9 @@ export function parse(text: string): Prefs {
 export function merge(prefs: Prefs, patch: unknown): Prefs {
   const next = { ...prefs };
   if (typeof patch !== 'object' || patch === null) return next;
-  const { theme, copyOnSelect } = patch as Record<string, unknown>;
+  const { theme, copyOnSelect, sound } = patch as Record<string, unknown>;
   if (theme === 'light' || theme === 'dark') next.theme = theme;
   if (typeof copyOnSelect === 'boolean') next.copyOnSelect = copyOnSelect;
+  if (typeof sound === 'boolean') next.sound = sound;
   return next;
 }

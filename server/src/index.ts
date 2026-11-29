@@ -298,6 +298,7 @@ const board = new Board(
   history,
   projects,
   shades,
+  prefs,
   () => {
     broadcast({ type: 'agents', agents: board.agents(), workspaces: board.workspaceRows() });
     broadcast({ type: 'recent', recent: board.recent() });

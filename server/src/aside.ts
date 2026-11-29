@@ -1,8 +1,9 @@
+import { existsSync } from 'node:fs';
 import type { AgentRow, AsideView } from '@harness/shared';
 import { touchedPaths } from './diff.js';
 import { asStatus, type AgentInfo, type Herdr } from './herdr.js';
 import { asideArgs, runArgs } from './rules.js';
-import { Transcripts, feedTurns, transcriptPathFor, type Entry } from './transcript.js';
+import { Transcripts, besideTranscript, feedTurns, transcriptPathFor, type Entry } from './transcript.js';
 
 /**
  * An ASIDE: a side conversation forked off an agent's session, so the human can
@@ -82,13 +83,16 @@ export class Aside {
    * points nowhere and Herdr is not asked. Null when its transcript is gone
    * too (invariant 9), which the tab says instead of showing nothing.
    *
-   * The fork ran in the parent's directory (`start`), so the parent's cwd
-   * resolves its transcript. A recorded fork can only read as unrelated if the
+   * The fork ran in the parent's directory (`start`), so its transcript sits
+   * beside the parent's — in Claude's project directory, or in the archive's
+   * copy of it. A recorded fork can only read as unrelated if the
    * parent's transcript was rewritten under it, and nothing is the answer then.
    */
   recall(parent: AgentRow, parentEntries: Entry[], sessionUuid: string): AsideView | null {
-    const path = transcriptPathFor(parent.cwd, sessionUuid);
-    if (!path) return null;
+    const path = parent.transcriptPath
+      ? besideTranscript(parent.transcriptPath, sessionUuid)
+      : transcriptPathFor(parent.cwd, sessionUuid);
+    if (!path || !existsSync(path)) return null;
     const fork = this.transcripts.entries(path);
     if (fork.length === 0) return null;
     return this.viewOf(freshEntries(fork, parentEntries) ?? [], parent.cwd, null);

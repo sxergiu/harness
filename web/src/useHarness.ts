@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  aliasRuns, type AgentRow, type Prefs, type ServerEvent, type UpdateView, type WorkspaceRow,
+  aliasRuns, type AgentRow, type ArchiveView, type Prefs, type ServerEvent, type UpdateView, type WorkspaceRow,
 } from '@harness/shared';
 
 export interface HarnessState {
   workspaces: WorkspaceRow[];
   agents: AgentRow[];
   recent: AgentRow[];
+  archive: ArchiveView;
   /** Whether the Herdr socket is up — distinct from our own WS being up. */
   herdrConnected: boolean;
   herdrError: string | null;
@@ -22,7 +23,7 @@ export interface HarnessState {
 }
 
 const EMPTY: HarnessState = {
-  workspaces: [], agents: [], recent: [],
+  workspaces: [], agents: [], recent: [], archive: { rows: [], unreadable: [] },
   herdrConnected: false, herdrError: null, herdrWarning: null, connected: false,
   quit: false, prefs: null, update: null,
 };
@@ -129,6 +130,7 @@ function reduce(s: HarnessState, e: ServerEvent): HarnessState {
       // reconnect that cleared it would drop the disclosure silently.
       return {
         workspaces: e.workspaces, agents: e.agents, recent: e.recent,
+        archive: e.archive ?? EMPTY.archive,
         herdrConnected: e.herdrConnected, herdrError: null,
         herdrWarning: s.herdrWarning, connected: true, quit: false,
         // Absent from an older server's hello — which a dev page meets whenever
@@ -144,6 +146,8 @@ function reduce(s: HarnessState, e: ServerEvent): HarnessState {
       return { ...s, agents: e.agents, workspaces: e.workspaces };
     case 'recent':
       return { ...s, recent: e.recent };
+    case 'archive':
+      return { ...s, archive: e.archive };
     case 'herdr':
       return {
         ...s,

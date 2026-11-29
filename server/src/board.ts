@@ -2,6 +2,7 @@ import { basename } from 'node:path';
 import {
   STATUS_ORDER, type AgentRow, type AgentShade, type ForkRef, type WorkspaceRow,
 } from '@harness/shared';
+import type { Archive } from './archive.js';
 import { ASIDE_FORK, ASIDE_PREFIX, RUN_FORK, asideName } from './aside.js';
 import { answerChromeDialog, forgetPane as forgetChromeDialog } from './chrome.js';
 import { configuredBaseUrl, settleSettings } from './claudeFiles.js';
@@ -200,6 +201,13 @@ export class Board {
     private readonly projects: Projects,
     /** Each row's hand-set tint. Applied in `agents()` — see the note there. */
     private readonly shades: Shades,
+    /**
+     * Kept conversations, answered by `row()` after the live and RECENT ones —
+     * which is all every tab's route needs, since each reads off the row's
+     * transcript path and an archived row's is the copy. Never in `this.rows`,
+     * so never in the contention join.
+     */
+    private readonly archive: Archive,
     /** Read per notification, so the sound switch applies from the next one. */
     private readonly prefs: PrefsStore,
     private readonly onChange: () => void,
@@ -355,7 +363,7 @@ export class Board {
   }
 
   row(paneId: string): AgentRow | undefined {
-    return this.rows.get(paneId) ?? this.history.all().find((r) => r.paneId === paneId);
+    return this.rows.get(paneId) ?? this.history.all().find((r) => r.paneId === paneId) ?? this.archive.row(paneId);
   }
 
   /** On the board now — never a RECENT row, whose pane id Herdr may have handed on. */

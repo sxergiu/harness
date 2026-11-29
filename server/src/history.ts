@@ -114,22 +114,24 @@ export function parse(text: string): AgentRow[] {
       ? (doc as { rows?: unknown }).rows
       : null;
   if (!Array.isArray(rows)) return [];
+  return rows.map(normalise).filter((r): r is AgentRow => r !== null);
+}
 
-  return rows
-    .filter((r: unknown): r is AgentRow =>
-      typeof r === 'object' && r !== null
-      && typeof (r as AgentRow).paneId === 'string'
-      && typeof (r as AgentRow).name === 'string')
-    .map((r) => ({
-      ...r,
-      model: r.model ?? null,
-      effort: r.effort ?? null,
-      forks: forksOf(r.forks),
-      alias: null,
-      launching: false,
-      dormant: false,
-      stalled: false,
-    }));
+/** One remembered row as `parse` reads it — the archive reads its rows the same way. */
+export function normalise(r: unknown): AgentRow | null {
+  if (typeof r !== 'object' || r === null) return null;
+  const row = r as AgentRow;
+  if (typeof row.paneId !== 'string' || typeof row.name !== 'string') return null;
+  return {
+    ...row,
+    model: row.model ?? null,
+    effort: row.effort ?? null,
+    forks: forksOf(row.forks),
+    alias: null,
+    launching: false,
+    dormant: false,
+    stalled: false,
+  };
 }
 
 /** The fork records that are what `ForkRef` says, and nothing else. */

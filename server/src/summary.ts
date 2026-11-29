@@ -58,7 +58,7 @@ const CLEAR_MS = 5_000;
 const POLL_MS = 500;
 
 /** A session id lands in a file name and a prompt, so it is checked first. */
-const UUID = /^[0-9a-f-]{36}$/i;
+export const UUID = /^[0-9a-f-]{36}$/i;
 
 const delay = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -106,8 +106,10 @@ function summarizedTurns(uuid: string): number {
   }
 }
 
-function readSummary(uuid: string): { text: string; at: string } | null {
-  const path = join(DIR, `${uuid}.md`);
+/** Where a session's summary is written; the archive copies it from here. */
+export const summaryPathOf = (uuid: string): string => join(DIR, `${uuid}.md`);
+
+function readSummary(path: string): { text: string; at: string } | null {
   try {
     return { text: readFileSync(path, 'utf8'), at: statSync(path).mtime.toISOString() };
   } catch {
@@ -189,9 +191,10 @@ export class Summaries {
     });
   }
 
-  view(row: AgentRow): SummaryView {
+  /** `path` is an archived copy's, which nothing here writes; the session's own file otherwise. */
+  view(row: AgentRow, path?: string): SummaryView {
     const uuid = row.sessionUuid !== null && UUID.test(row.sessionUuid) ? row.sessionUuid : null;
-    const file = uuid ? readSummary(uuid) : null;
+    const file = path ? readSummary(path) : uuid ? readSummary(summaryPathOf(uuid)) : null;
     return {
       text: file?.text ?? null,
       at: file?.at ?? null,
@@ -241,7 +244,7 @@ export class Summaries {
     const { row, uuid, digest } = work;
 
     mkdirSync(DIR, { recursive: true });
-    const previous = force ? null : readSummary(uuid)?.text ?? null;
+    const previous = force ? null : readSummary(summaryPathOf(uuid))?.text ?? null;
     writeFileSync(join(CWD, DIGEST), instructions(row, previous, digest.text));
 
     const pane = await this.pane();

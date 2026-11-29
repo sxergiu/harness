@@ -353,6 +353,12 @@ export type FeedEntry =
        * cwd, so the browser is never offered a link the file route would refuse.
        */
       path: string | null;
+      /**
+       * Images the result returned — a `Read` of a screenshot, a browser tool's
+       * capture. A reference only: one is 100–600 KB of base64, and inlining it
+       * would push that through the socket on every resync.
+       */
+      images: FeedImage[];
     }
   | {
       kind: 'agent';
@@ -364,6 +370,20 @@ export type FeedEntry =
       /** Resolved lazily when expanded; the subagent transcript is large. */
       agentId: string | null;
     };
+
+/**
+ * One image in a tool result, fetched by `toolUseId` and `n` (its place among
+ * the result's images) from `/api/agents/:paneId/image`. The size is what
+ * `Read` records, so the feed can reserve the box before the bytes arrive;
+ * other tools record none.
+ */
+export interface FeedImage {
+  toolUseId: string;
+  n: number;
+  mediaType: string;
+  width: number | null;
+  height: number | null;
+}
 
 export interface FeedTurn {
   /** 0-based, oldest first. */

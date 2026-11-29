@@ -42,7 +42,7 @@ import {
 } from './rules.js';
 import { Ping } from './ping.js';
 import { Summaries } from './summary.js';
-import { Transcripts, feedTurns, subagentPathFor, subagentRows } from './transcript.js';
+import { Transcripts, feedTurns, imageOf, subagentPathFor, subagentRows } from './transcript.js';
 import { checkDue, checkForUpdate, install, isNewer, lastCheck, latestVersion, updatable } from './update.js';
 import { Usage } from './usage.js';
 
@@ -488,6 +488,30 @@ app.get<{ Params: { paneId: string }; Querystring: { path?: string } }>(
     } catch (err) {
       return reply.code(409).send({ error: (err as Error).message });
     }
+  },
+);
+
+/**
+ * One image out of a tool result in this agent's own transcript — never a
+ * subagent's or a fork's, which are other files. The content type comes from
+ * the block's `media_type`, which `imageOf` admits only for the four raster
+ * types the model takes, so nothing served here can carry script. A result
+ * never changes once written, hence the long cache.
+ */
+app.get<{ Params: { paneId: string }; Querystring: { tool?: string; n?: string } }>(
+  '/api/agents/:paneId/image',
+  async (req, reply) => {
+    if (!board.row(req.params.paneId)) return reply.code(404).send({ error: 'no such agent' });
+    const n = Number(req.query.n ?? 0);
+    const img = Number.isInteger(n) && req.query.tool
+      ? imageOf(board.entries(req.params.paneId), req.query.tool, n)
+      : null;
+    if (!img) return reply.code(404).send({ error: 'that image is not in this transcript' });
+    return reply
+      .type(img.mediaType)
+      .header('Cache-Control', 'private, max-age=86400, immutable')
+      .header('X-Content-Type-Options', 'nosniff')
+      .send(img.data);
   },
 );
 

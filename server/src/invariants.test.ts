@@ -16,6 +16,7 @@ import {
   type PaneInfo,
 } from './herdr.js';
 import { parse as parseRecent } from './history.js';
+import { copyPlan, parseEntry } from './archive.js';
 import { isOurs, merge, versionOf } from './herdrRules.js';
 import { shouldOpen, type Running } from './instance.js';
 import { admits, isLocal } from './origin.js';
@@ -26,7 +27,7 @@ import { argsFor, DEFAULT_RULES, flatten, modelFrom, resumeArgs, rulesFor, runAr
 import { parse as parseShades } from './shades.js';
 import {
   aliasDisproven, contextOf, effortDisproven, effortOf, feedTurns, goalOf, modelOf, slugForCwd,
-  imageOf, viaProxy, windowFor, type Entry,
+  besideTranscript, imageOf, subagentDirFor, viaProxy, windowFor, type Entry,
 } from './transcript.js';
 import { answerOf, digestOf } from './summary.js';
 import { install, isNewer, sameDir } from './update.js';
@@ -992,6 +993,52 @@ test('only an error the next request might not meet again is retryable', () => {
   assert.ok(retryable('API Error: Overloaded'));
   assert.ok(!retryable("You've hit your session limit · resets 6:50pm (Europe/Bucharest)"));
   assert.ok(!retryable('Not logged in · Please run /login'));
+});
+
+// -- the archive --------------------------------------------------------------
+// It holds what somebody chose to keep, often the only copy left. Every failure
+// here is quiet: a row pointing at the pruned original reads as an empty feed,
+// and a dropped entry is simply not there.
+
+const U = '0d9620fe-6ca4-4e93-bceb-e3d5f73c013e';
+const F = '219bd3c8-a88a-44c0-a7a6-d32c5d640f9e';
+const kept = (row: Record<string, unknown>, version = 1) => JSON.stringify({ version, archivedAt: '2026-11-29T00:00:00Z', row });
+const original = { paneId: 'w2:p5W', name: 'kept', sessionUuid: U, cwd: '/repo', transcriptPath: `/home/.claude/projects/-repo/${U}.jsonl`, forks: [] };
+
+test('an archived row reads from the COPY, under its own id, never from the path it was archived with', () => {
+  const entry = parseEntry(`/arch/${U}`, U, kept(original), true)!;
+  assert.equal(entry.served.paneId, `archive-${U}`);
+  assert.equal(entry.served.transcriptPath, join(`/arch/${U}`, `${U}.jsonl`));
+  assert.equal(entry.original.paneId, 'w2:p5W');
+  assert.equal(entry.served.live, false);
+  // Laid out as Claude's project directory, so the path derivations hold.
+  assert.equal(subagentDirFor(entry.served.transcriptPath!), join(`/arch/${U}`, U, 'subagents'));
+  assert.equal(besideTranscript(entry.served.transcriptPath!, F), join(`/arch/${U}`, `${F}.jsonl`));
+});
+
+test('an archive entry it cannot trust is null — for the loader to report, not to serve', () => {
+  assert.equal(parseEntry('/a', U, '{not json', true), null);
+  assert.equal(parseEntry('/a', U, kept(original, 2), true), null);
+  assert.equal(parseEntry('/a', U, kept({ ...original, sessionUuid: F }), true), null, 'not the directory it is in');
+  assert.equal(parseEntry('/a', U, kept({ name: 'no pane id' }), true), null);
+  assert.equal(parseEntry('/a', U, kept(original), false), null, 'the copy is missing');
+});
+
+test('a fork id that is not a uuid never becomes a path the archive writes to', () => {
+  const row = parseRecent(JSON.stringify([{ ...original, forks: [
+    { kind: 'aside', sessionUuid: F },
+    { kind: 'run', sessionUuid: '../../escape' },
+  ] }]))[0]!;
+  const plan = copyPlan(row, `/sum/${U}.md`)!;
+  assert.deepEqual(plan.map(([, to]) => to), [`${U}.jsonl`, U, 'summary.md', `${F}.jsonl`]);
+  assert.ok(plan.every(([, to]) => !to.includes('..') && !to.includes('/')));
+  assert.equal(copyPlan({ ...row, sessionUuid: '../x' }, '/s'), null);
+  assert.equal(copyPlan({ ...row, transcriptPath: null }, '/s'), null);
+});
+
+test('a fork beside a live transcript is where transcriptPathFor would look', () => {
+  const live = join('/home', '.claude', 'projects', slugForCwd('/repo'), `${U}.jsonl`);
+  assert.equal(besideTranscript(live, F), join('/home', '.claude', 'projects', slugForCwd('/repo'), `${F}.jsonl`));
 });
 
 test('a pref it cannot read is never chosen, and the rest still apply', () => {

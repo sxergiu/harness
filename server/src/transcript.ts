@@ -2,7 +2,7 @@ import {
   closeSync, existsSync, openSync, readdirSync, readSync, statSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import {
   aliasRuns, transportError, type AgentStatus, type ContextUse, type FeedEntry, type FeedImage, type FeedTurn,
   type SubagentRow,
@@ -111,6 +111,15 @@ export function slugForCwd(cwd: string): string {
 export function transcriptPathFor(cwd: string, sessionUuid: string): string | null {
   const path = join(homedir(), '.claude', 'projects', slugForCwd(cwd), `${sessionUuid}.jsonl`);
   return existsSync(path) ? path : null;
+}
+
+/**
+ * Another session's transcript in the same directory as this one — a fork's,
+ * which runs in its parent's cwd. Off the parent's own path rather than its cwd,
+ * so an archived parent finds the archived fork beside it.
+ */
+export function besideTranscript(transcriptPath: string, sessionUuid: string): string {
+  return join(dirname(transcriptPath), `${sessionUuid}.jsonl`);
 }
 
 /** Subagent transcripts live beside the parent, under a directory named for it. */

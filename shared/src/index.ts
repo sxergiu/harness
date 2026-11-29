@@ -471,6 +471,18 @@ export interface SubagentsView {
   subagents: SubagentRow[];
 }
 
+/**
+ * Conversations the human chose to keep, copied out of reach of transcript
+ * pruning. Each row is an ordinary closed row whose `paneId` is `archive-<uuid>`
+ * and whose `transcriptPath` is the copy; the browser groups them by `cwd`
+ * under the space with that directory.
+ */
+export interface ArchiveView {
+  rows: AgentRow[];
+  /** Archive directories that could not be read — left on disk, never dropped. */
+  unreadable: string[];
+}
+
 /** One conversation's running brief, kept by an agent of the harness's own. */
 export interface SummaryView {
   /** The markdown, or null when none has been written for this session yet. */
@@ -932,6 +944,7 @@ export type ServerEvent =
       workspaces: WorkspaceRow[];
       agents: AgentRow[];
       recent: AgentRow[];
+      archive: ArchiveView;
       herdrConnected: boolean;
       /** The harness version serving this socket. A tab that reconnects to a different one reloads. */
       version: string | null;
@@ -951,6 +964,7 @@ export type ServerEvent =
    */
   | { type: 'agents'; agents: AgentRow[]; workspaces: WorkspaceRow[] }
   | { type: 'recent'; recent: AgentRow[] }
+  | { type: 'archive'; archive: ArchiveView }
   /**
    * `error` is why the board is not live; `warning` is a live board saying what
    * it is talking to. They are separate because they render differently and can

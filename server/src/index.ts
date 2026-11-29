@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, openSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join } from 'node:path';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import fastifyStatic from '@fastify/static';
@@ -42,6 +42,7 @@ import {
 } from './rules.js';
 import { Ping } from './ping.js';
 import { PASTE_MAX_BYTES, PASTE_TYPES, savePaste } from './pastes.js';
+import { Archive } from './archive.js';
 import { Summaries } from './summary.js';
 import { Transcripts, feedTurns, imageOf, subagentPathFor, subagentRows } from './transcript.js';
 import { checkDue, checkForUpdate, install, isNewer, lastCheck, latestVersion, updatable } from './update.js';
@@ -294,11 +295,15 @@ const runs = new Aside(herdr, RUN_FORK);
 /** The route segment each fork is served under. Same routes, so one loop each. */
 const FORKS = [['aside', asides], ['run', runs]] as const;
 
+/** Conversations kept out of reach of pruning — see `archive.ts`. */
+const archive = new Archive();
+
 const board = new Board(
   herdr,
   history,
   projects,
   shades,
+  archive,
   prefs,
   () => {
     broadcast({ type: 'agents', agents: board.agents(), workspaces: board.workspaceRows() });
@@ -393,6 +398,10 @@ app.get<{ Params: { paneId: string } }>('/api/agents/:paneId/subagents', async (
 app.get<{ Params: { paneId: string } }>('/api/agents/:paneId/summary', async (req, reply) => {
   const row = board.row(req.params.paneId);
   if (!row) return reply.code(404).send({ error: 'no such agent' });
+  // An archived summary is the copy, frozen with the conversation: nothing
+  // follows it, and a job for it would write the session's own file instead.
+  const kept = archive.summaryPath(row.paneId);
+  if (kept) return summaries.view(row, kept) satisfies SummaryView;
   // Read on every tick the panel is open, which is the only thing that keeps a
   // summary current — see `Summaries`.
   summaries.follow(row.paneId);
@@ -407,6 +416,7 @@ app.get<{ Params: { paneId: string } }>('/api/agents/:paneId/summary', async (re
 app.post<{ Params: { paneId: string } }>('/api/agents/:paneId/summary', async (req, reply) => {
   const row = board.row(req.params.paneId);
   if (!row) return reply.code(404).send({ error: 'no such agent' });
+  if (archive.row(row.paneId)) return reply.code(409).send({ error: 'an archived summary is kept as it was' });
   return act(reply, async () => summaries.request(row.paneId, true));
 });
 
@@ -916,6 +926,76 @@ app.post('/api/recent/clear', async () => {
   return { ok: true };
 });
 
+/**
+ * Keeps a conversation — a RECENT row, or a live one, which is closed first with
+ * its forks so their transcripts are final. A live row is only in RECENT once a
+ * resync has seen its pane go (`history.remember`), and archiving before that
+ * would let the resync put it back after the `forget` below; hence the wait.
+ * Answers the archived row's id, for the view to follow.
+ */
+app.post<{ Params: { paneId: string } }>('/api/agents/:paneId/archive', async (req, reply) => {
+  const { paneId } = req.params;
+  if (board.showing(paneId)) {
+    if (!board.row(paneId)?.live) {
+      return reply.code(409).send({ error: 'only a running or closed conversation can be archived' });
+    }
+    try {
+      for (const [, fork] of FORKS) await fork.close(paneId).catch(() => {});
+      await herdr.closePane(paneId);
+      board.schedule();
+      for (let i = 0; i < 25 && board.showing(paneId); i++) await new Promise((r) => setTimeout(r, 200));
+    } catch (err) {
+      logError('archive: closing the agent failed', err);
+      return reply.code(503).send({ error: `could not close the agent first: ${(err as Error).message}` });
+    }
+    if (board.showing(paneId)) {
+      return reply.code(503).send({ error: 'the agent is still running after closing it — try again in a moment' });
+    }
+  }
+  const row = history.all().find((r) => r.paneId === paneId);
+  if (!row) return reply.code(404).send({ error: 'that conversation is not in RECENT' });
+  try {
+    const kept = archive.add(row);
+    history.forget(paneId);
+    broadcast({ type: 'recent', recent: board.recent() });
+    broadcast({ type: 'archive', archive: archive.view() });
+    return { paneId: kept.paneId };
+  } catch (err) {
+    return reply.code(409).send({ error: (err as Error).message });
+  }
+});
+
+/**
+ * Back into RECENT, and the copy deleted — only while the original transcript
+ * is still on disk. Past that the copy is all there is, and a RECENT row
+ * pointing at nothing would read as an empty conversation.
+ */
+app.post<{ Params: { paneId: string } }>('/api/archive/:paneId/restore', async (req, reply) => {
+  const original = archive.original(req.params.paneId);
+  if (!original) return reply.code(404).send({ error: 'that conversation is not archived' });
+  if (!original.transcriptPath || !existsSync(original.transcriptPath)) {
+    return reply.code(409).send({
+      error: 'the original transcript has been pruned, so the archive is the only copy left — it stays archived',
+    });
+  }
+  history.remember(original);
+  archive.remove(req.params.paneId);
+  broadcast({ type: 'recent', recent: board.recent() });
+  broadcast({ type: 'archive', archive: archive.view() });
+  return { paneId: original.paneId };
+});
+
+app.post<{ Params: { paneId: string } }>('/api/archive/:paneId/delete', async (req, reply) => {
+  if (!archive.row(req.params.paneId)) return reply.code(404).send({ error: 'that conversation is not archived' });
+  try {
+    archive.remove(req.params.paneId);
+  } catch (err) {
+    return reply.code(503).send({ error: `could not delete the archive: ${(err as Error).message}` });
+  }
+  broadcast({ type: 'archive', archive: archive.view() });
+  return { ok: true };
+});
+
 /** Herdr's own constraint on agent names; a rejected slug fails the whole start. */
 const NAME_RE = /^[a-z][a-z0-9_-]{0,31}$/;
 
@@ -1084,7 +1164,9 @@ app.post<{ Params: { id: string }; Body: { label?: string } }>(
 function spaceDirOf(raw: string | undefined): { dir: string } | { error: string } {
   const dir = raw?.trim();
   if (!dir) return { error: 'dir is required' };
-  const resolved = dir.startsWith('~') ? join(homedir(), dir.slice(1)) : dir;
+  // Resolved, so a trailing slash cannot hide the space's archive, which is
+  // matched on this exact string.
+  const resolved = resolve(dir.startsWith('~') ? join(homedir(), dir.slice(1)) : dir);
   return statSync(resolved, { throwIfNoEntry: false })?.isDirectory()
     ? { dir: resolved }
     : { error: `not a directory: ${resolved}` };
@@ -1573,6 +1655,7 @@ wss.on('connection', (ws: WebSocket) => {
     workspaces: board.workspaceRows(),
     agents: board.agents(),
     recent: board.recent(),
+    archive: archive.view(),
     herdrConnected: herdr.connected,
     version: runningVersion,
     prefs: prefs.get(),

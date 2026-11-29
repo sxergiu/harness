@@ -438,6 +438,10 @@ server/src/
   board.ts            THE JOIN. rows, stateSince, contention, notifications
   diff.ts             per-file diffs from tool results
   history.ts          RECENT — a flat JSON cache of closed agents
+  archive.ts          conversations the human chose to keep, COPIED into
+                      `~/.harness/archive/<uuid>/` in Claude's project layout so
+                      pruning cannot take them. Served as ordinary closed rows
+                      under `archive-<uuid>`, via `board.row()`'s last fallback
   rules.ts            what every started agent is told and which model it runs on.
                       `~/.harness/rules.md` overrides the rules wholesale and
                       `~/.harness/model` is the `--model`; both read per start
@@ -1292,6 +1296,10 @@ entries it cannot read: nothing is authorized by it, and a misread costs one wro
 `prefs.json` is tolerant per field for that reason. `directories.json` records only which
 `additionalDirectories` entries are OURS, so an unreadable one reads as empty: every entry
 then looks like the human's, which costs its remove button and never grants a folder.
+`archive/` takes a third stance: an entry it cannot read is LEFT ON DISK AND REPORTED, never
+dropped and never rewritten, because it holds what somebody chose to keep and may be the only
+copy left. There is no index file to rewrite — each entry is its own directory, written as a
+dot-named partial and renamed into place with its `entry.json` last.
 Do not make them consistent with one another; the asymmetry is the reasoning.
 
 **`~/.harness/harness.log` is always on and never on stdout.** `logger: false` still stands

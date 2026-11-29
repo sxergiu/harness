@@ -70,9 +70,10 @@ export function App(): React.ReactElement {
     state.workspaces,
   ]);
   const current = useMemo(
-    () => [...state.agents, ...state.recent].find((a) => a.paneId === selected) ?? null,
-    [state.agents, state.recent, selected],
+    () => [...state.agents, ...state.recent, ...state.archive.rows].find((a) => a.paneId === selected) ?? null,
+    [state.agents, state.recent, state.archive, selected],
   );
+
 
   // RECENT is our own cache, not Herdr's, so forgetting is immediate and has no
   // undo: the link from a closed agent to its transcript lives nowhere else.
@@ -280,8 +281,18 @@ export function App(): React.ReactElement {
                 selected={selected}
                 onSelect={select}
                 onStarting={start}
+                // Matched on the directory, never the workspace id: Herdr
+                // recycles ids, and an archive must come back with its space.
+                archived={g.dir === null ? [] : state.archive.rows.filter((r) => r.cwd === g.dir)}
               />
             ))}
+
+            {state.archive.unreadable.length > 0 && (
+              <div className="mt-2 px-1 text-amber-400" title={state.archive.unreadable.join('\n')}>
+                ⚠ {state.archive.unreadable.length} archived conversation
+                {state.archive.unreadable.length === 1 ? '' : 's'} could not be read — left in ~/.harness/archive
+              </div>
+            )}
 
             {state.recent.length > 0 && (
               <>
@@ -296,30 +307,13 @@ export function App(): React.ReactElement {
                   </button>
                 </div>
                 {state.recent.slice(0, 12).map((r) => (
-                  // A row, not a button: the × is its own control and buttons
-                  // cannot nest.
-                  <div
+                  <ClosedRow
                     key={r.paneId}
-                    className={`flex items-center rounded ${
-                      selected === r.paneId ? 'bg-neutral-800' : 'hover:bg-neutral-900'
-                    }`}
-                  >
-                    <button
-                      onClick={() => select(r.paneId)}
-                      className={`min-w-0 flex-1 truncate px-1 py-0.5 text-left ${
-                        selected === r.paneId ? 'text-neutral-200' : 'text-neutral-500'
-                      }`}
-                    >
-                      {r.name}
-                    </button>
-                    <button
-                      onClick={() => void forgetOne(r.paneId)}
-                      title="Forget this agent"
-                      className="shrink-0 px-1 text-neutral-700 hover:text-neutral-300"
-                    >
-                      ×
-                    </button>
-                  </div>
+                    row={r}
+                    selected={selected === r.paneId}
+                    onSelect={() => select(r.paneId)}
+                    onForget={() => void forgetOne(r.paneId)}
+                  />
                 ))}
               </>
             )}
@@ -347,6 +341,8 @@ export function App(): React.ReactElement {
               tick={state.tick}
               copyOnSelect={copyOnSelect.on}
               offline={offline}
+              archived={state.archive.rows.includes(current)}
+              onMoved={setSelected}
             />
           ) : (
             <div className="p-6 text-xs text-neutral-600">Select an agent.</div>
@@ -890,7 +886,7 @@ function shortPath(p: string): string {
 // ---------------------------------------------------------------------------
 
 function Space(
-  { group, open, onToggle, selected, onSelect, onStarting }: {
+  { group, open, onToggle, selected, onSelect, onStarting, archived }: {
     group: SpaceGroup;
     open: boolean;
     onToggle: () => void;
@@ -898,6 +894,8 @@ function Space(
     onSelect: (paneId: string) => void;
     /** The space's name, as a start begins (`on`) and as it ends. */
     onStarting: (where: string, on: boolean) => void;
+    /** Conversations kept from this space's directory, newest first. */
+    archived: AgentRow[];
   },
 ): React.ReactElement {
   const { post } = useApi();
@@ -1183,7 +1181,56 @@ function Space(
               }}
             />
           ))}
+          {archived.length > 0 && <ArchivedGroup rows={archived} selected={selected} onSelect={onSelect} />}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** A space's kept conversations, at its foot and shut until asked for. */
+function ArchivedGroup(
+  { rows, selected, onSelect }: { rows: AgentRow[]; selected: string | null; onSelect: (paneId: string) => void },
+): React.ReactElement {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-1 pl-2">
+      <button onClick={() => setOpen(!open)} className="flex items-center gap-1 text-neutral-600 hover:text-neutral-300">
+        <span className="text-neutral-700">{open ? '▾' : '▸'}</span>
+        ARCHIVED
+        <span className="text-neutral-700">{rows.length}</span>
+      </button>
+      {open && rows.map((r) => (
+        <ClosedRow key={r.paneId} row={r} selected={selected === r.paneId} onSelect={() => onSelect(r.paneId)} />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * A closed conversation: RECENT's, or an archived one. A row and not a button,
+ * because RECENT's × is its own control and buttons cannot nest.
+ */
+function ClosedRow(
+  { row, selected, onSelect, onForget }: {
+    row: AgentRow;
+    selected: boolean;
+    onSelect: () => void;
+    onForget?: () => void;
+  },
+): React.ReactElement {
+  return (
+    <div className={`flex items-center rounded ${selected ? 'bg-neutral-800' : 'hover:bg-neutral-900'}`}>
+      <button
+        onClick={onSelect}
+        className={`min-w-0 flex-1 truncate px-1 py-0.5 text-left ${selected ? 'text-neutral-200' : 'text-neutral-500'}`}
+      >
+        {row.name}
+      </button>
+      {onForget && (
+        <button onClick={onForget} title="Forget this agent" className="shrink-0 px-1 text-neutral-700 hover:text-neutral-300">
+          ×
+        </button>
       )}
     </div>
   );

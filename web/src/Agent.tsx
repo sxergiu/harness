@@ -356,12 +356,16 @@ export const nameTone = (assignment: AgentRow['assignment']): string =>
  * agent's.
  */
 export function AgentView(
-  { agent, tick, copyOnSelect, offline }: {
+  { agent, tick, copyOnSelect, offline, archived, onMoved }: {
     agent: AgentRow;
     tick: number;
     copyOnSelect: boolean;
     /** The cockpit's socket or Herdr is down, so every action would fail. */
     offline: boolean;
+    /** The row is a kept copy — from the archive's list, never read off its id. */
+    archived: boolean;
+    /** Archiving, unarchiving or deleting moved the row: follow it, or null when it is gone. */
+    onMoved: (paneId: string | null) => void;
   },
 ): React.ReactElement {
   const { post } = useApi();
@@ -669,6 +673,9 @@ export function AgentView(
                 clear
               </button>
             </>
+          )}
+          {!agent.dormant && !agent.stalled && (
+            <ArchiveActions agent={agent} archived={archived} onMoved={onMoved} />
           )}
         </div>
       </header>
@@ -1059,6 +1066,81 @@ export function AgentView(
       )}
 
     </div>
+  );
+}
+
+/**
+ * Keeping a conversation, and letting it go. Archiving a LIVE agent closes it and
+ * its forks first and deleting an archive removes what may be the only copy, so
+ * both ask in place; archiving a closed one and unarchiving lose nothing.
+ */
+function ArchiveActions(
+  { agent, archived, onMoved }: { agent: AgentRow; archived: boolean; onMoved: (paneId: string | null) => void },
+): React.ReactElement {
+  const { post } = useApi();
+  const [confirming, setConfirming] = useState<'archive' | 'delete' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+
+  const act = async (path: string, moved: (r: { paneId?: string }) => string | null): Promise<void> => {
+    setBusy(true);
+    setFailed(null);
+    try {
+      onMoved(moved(await post<{ paneId?: string }>(path)));
+    } catch (e) {
+      setFailed((e as Error).message);
+    } finally {
+      setBusy(false);
+      setConfirming(null);
+    }
+  };
+  const archive = (): Promise<void> => act(`/api/agents/${agent.paneId}/archive`, (r) => r.paneId ?? null);
+
+  if (busy) return <Spinner label={archived ? 'working…' : 'archiving…'} />;
+  if (confirming) {
+    return (
+      <span className="flex gap-2 text-amber-300">
+        {confirming === 'archive' ? 'close it and its forks, then archive?' : 'delete the only copy that is sure to last?'}
+        <button
+          onClick={() => void (confirming === 'archive'
+            ? archive()
+            : act(`/api/archive/${agent.paneId}/delete`, () => null))}
+          className="text-amber-200 hover:text-amber-100"
+        >
+          {confirming}
+        </button>
+        <button onClick={() => setConfirming(null)} className="text-neutral-400 hover:text-neutral-200">cancel</button>
+      </span>
+    );
+  }
+  return (
+    <>
+      {failed && <span className="max-w-64 truncate text-amber-400" title={failed}>{failed}</span>}
+      {archived
+        ? (
+          <>
+            <button
+              onClick={() => void act(`/api/archive/${agent.paneId}/restore`, (r) => r.paneId ?? null)}
+              className="text-neutral-400 hover:text-neutral-200"
+              title="Back to RECENT, while the original transcript is still on disk"
+            >
+              unarchive
+            </button>
+            <button onClick={() => setConfirming('delete')} className="text-neutral-400 hover:text-neutral-200">
+              delete
+            </button>
+          </>
+        )
+        : (
+          <button
+            onClick={() => (agent.live ? setConfirming('archive') : void archive())}
+            className="text-neutral-400 hover:text-neutral-200"
+            title="Keep this conversation, with its forks and summary, past transcript pruning"
+          >
+            archive
+          </button>
+        )}
+    </>
   );
 }
 

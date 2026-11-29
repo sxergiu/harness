@@ -1552,7 +1552,7 @@ function BoardRow(
             {agent.live && <IconButton label="✎" title="Rename this agent" onClick={() => setRenaming(true)} />}
             <IconButton
               label={closing ? '·' : '✕'}
-              title="Close this agent's tab — ends it and takes the pane with it"
+              title="Close this agent's pane — ends it, and leaves any other pane in its tab running"
               onClick={() => void close()}
             />
           </span>

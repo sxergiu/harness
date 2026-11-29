@@ -73,7 +73,12 @@ export function App(): React.ReactElement {
     () => [...state.agents, ...state.recent, ...state.archive.rows].find((a) => a.paneId === selected) ?? null,
     [state.agents, state.recent, state.archive, selected],
   );
-
+  /**
+   * Starts shut, like nothing else in the column: it is a cache of what is
+   * finished, and open it took the room the live agents are here for. In memory
+   * like a space's toggle, so a reload shuts it again.
+   */
+  const [recentOpen, setRecentOpen] = useState(false);
 
   // RECENT is our own cache, not Herdr's, so forgetting is immediate and has no
   // undo: the link from a closed agent to its transcript lives nowhere else.
@@ -297,7 +302,11 @@ export function App(): React.ReactElement {
             {state.recent.length > 0 && (
               <>
                 <div className="mt-4 mb-1 flex items-center px-1 text-neutral-500">
-                  <span>RECENT</span>
+                  <button onClick={() => setRecentOpen(!recentOpen)} className="flex items-center gap-1 hover:text-neutral-300">
+                    <span className="text-neutral-700">{recentOpen ? '▾' : '▸'}</span>
+                    RECENT
+                    <span className="text-neutral-700">{state.recent.length}</span>
+                  </button>
                   <button
                     onClick={() => void forgetAll()}
                     title="Forget every closed agent — this cannot be undone"
@@ -306,7 +315,7 @@ export function App(): React.ReactElement {
                     ×
                   </button>
                 </div>
-                {state.recent.slice(0, 12).map((r) => (
+                {recentOpen && state.recent.slice(0, 12).map((r) => (
                   <ClosedRow
                     key={r.paneId}
                     row={r}

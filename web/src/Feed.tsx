@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { FeedEntry, FeedPage, FeedTurn } from '@harness/shared';
+import type { FeedEntry, FeedImage, FeedPage, FeedTurn } from '@harness/shared';
 import { CodeBlock, ShellOutput, type ShellRunner } from './CodeBlock.js';
 import type { FileViewer } from './fileRef.js';
 import { Linkified } from './links.js';
@@ -119,6 +119,7 @@ export function Feed(
                   entry={e}
                   viewer={viewer}
                   runner={runner}
+                  imagePane={paneId}
                 />
             )}
           </div>
@@ -359,7 +360,17 @@ function merge(prev: FeedTurn[], turn: FeedTurn | null): FeedTurn[] {
  * thing here and another thing there.
  */
 export function EntryRow(
-  { entry, viewer, runner }: { entry: FeedEntry; viewer?: FileViewer; runner?: ShellRunner },
+  { entry, viewer, runner, imagePane }: {
+    entry: FeedEntry;
+    viewer?: FileViewer;
+    runner?: ShellRunner;
+    /**
+     * The pane whose OWN transcript these entries are, which is the only one
+     * the image route reads. Absent for a subagent's or a fork's entries, whose
+     * images are in another file and get a caption instead.
+     */
+    imagePane?: string;
+  },
 ): React.ReactElement {
   // A row that ran SQL starts open: the query is the point of the row, and
   // hiding it behind a click would leave the 80-char clipped summary as the
@@ -455,41 +466,77 @@ export function EntryRow(
   }
 
   return (
-    <Collapsible
-      open={open}
-      onToggle={() => setOpen(!open)}
-      head={
-        <>
-          <span className="text-neutral-400">{entry.name}</span>
-          {/*
-            A `span` and not a `button`: `Collapsible` renders this head inside
-            one, and a nested button is invalid. `stopPropagation` keeps the
-            click off the toggle. Not keyboard reachable, like the row's other
-            pointer gestures — the row itself still opens with the keyboard.
-          */}
-          {entry.path && viewer
-            ? (
-              <span
-                onClick={(e) => { e.stopPropagation(); viewer.open(entry.path!); }}
-                title={`Open ${entry.path}`}
-                className="ml-2 truncate text-neutral-400 underline decoration-dotted underline-offset-2 hover:text-neutral-200"
-              >
-                {entry.summary}
-              </span>
-            )
-            : <span className="ml-2 truncate text-neutral-600">{entry.summary}</span>}
-          {entry.ok === false && <span className="ml-2 text-red-400">✗</span>}
-          {entry.ok === true && <span className="ml-2 text-emerald-600">✓</span>}
-          {/* No result yet: the call is still running, or waiting on you. */}
-          {entry.ok === null && <span className="ml-2 animate-pulse text-amber-400">…</span>}
-        </>
-      }
-    >
-      {entry.sql !== null && <CodeBlock code={entry.sql} language="sql" />}
-      <pre className="max-h-80 overflow-auto whitespace-pre-wrap text-neutral-500">
-        <Linkified text={entry.detail ?? '(no output recorded)'} />
-      </pre>
-    </Collapsible>
+    <>
+      <Collapsible
+        open={open}
+        onToggle={() => setOpen(!open)}
+        head={
+          <>
+            <span className="text-neutral-400">{entry.name}</span>
+            {/*
+              A `span` and not a `button`: `Collapsible` renders this head inside
+              one, and a nested button is invalid. `stopPropagation` keeps the
+              click off the toggle. Not keyboard reachable, like the row's other
+              pointer gestures — the row itself still opens with the keyboard.
+            */}
+            {entry.path && viewer
+              ? (
+                <span
+                  onClick={(e) => { e.stopPropagation(); viewer.open(entry.path!); }}
+                  title={`Open ${entry.path}`}
+                  className="ml-2 truncate text-neutral-400 underline decoration-dotted underline-offset-2 hover:text-neutral-200"
+                >
+                  {entry.summary}
+                </span>
+              )
+              : <span className="ml-2 truncate text-neutral-600">{entry.summary}</span>}
+            {entry.ok === false && <span className="ml-2 text-red-400">✗</span>}
+            {entry.ok === true && <span className="ml-2 text-emerald-600">✓</span>}
+            {/* No result yet: the call is still running, or waiting on you. */}
+            {entry.ok === null && <span className="ml-2 animate-pulse text-amber-400">…</span>}
+          </>
+        }
+      >
+        {entry.sql !== null && <CodeBlock code={entry.sql} language="sql" />}
+        <pre className="max-h-80 overflow-auto whitespace-pre-wrap text-neutral-500">
+          <Linkified text={entry.detail ?? (entry.images.length ? '(images below)' : '(no output recorded)')} />
+        </pre>
+      </Collapsible>
+      {/* Outside the collapsible: an image is what the call was for, and the
+          text beside it is usually empty. */}
+      {entry.images.length > 0 && (
+        <div className="my-1 ml-4 flex flex-wrap gap-2">
+          {entry.images.map((img) => <ToolImage key={img.n} image={img} paneId={imagePane} />)}
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * A lazy thumbnail that opens full size in a tab of its own. Given `Read`'s
+ * size it reserves the box before the bytes land, so the column does not jump.
+ */
+function ToolImage({ image, paneId }: { image: FeedImage; paneId?: string }): React.ReactElement {
+  const [failed, setFailed] = useState(false);
+  const kind = image.mediaType.replace('image/', '');
+  const size = image.width && image.height ? ` ${image.width}×${image.height}` : '';
+  if (!paneId || failed) {
+    return <span className="text-neutral-600">image · {kind}{size}</span>;
+  }
+  const src = `/api/agents/${encodeURIComponent(paneId)}/image?tool=${encodeURIComponent(image.toolUseId)}&n=${image.n}`;
+  return (
+    <a href={src} target="_blank" rel="noreferrer" title={`Open full size — ${kind}${size}`}>
+      <img
+        src={src}
+        alt={`${kind}${size}`}
+        loading="lazy"
+        width={image.width ?? undefined}
+        height={image.height ?? undefined}
+        onError={() => setFailed(true)}
+        className="h-auto max-h-60 w-auto max-w-full rounded border border-neutral-800"
+      />
+    </a>
   );
 }
 

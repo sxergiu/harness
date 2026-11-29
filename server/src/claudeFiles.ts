@@ -197,9 +197,10 @@ const SETTINGS = join(homedir(), '.claude', 'settings.json');
 let settingsAt = -1;
 let settingsAlias: string | null = null;
 let settingsEffort: string | null = null;
+let settingsBaseUrl: string | null = null;
 
 /**
- * Both halves of `~/.claude/settings.json` the cockpit reads, parsed together
+ * The parts of `~/.claude/settings.json` the cockpit reads, parsed together
  * against one mtime — a second reader would be a second stat for a file this is
  * already holding open.
  */
@@ -208,9 +209,13 @@ function readSettings(): void {
     const { mtimeMs } = statSync(SETTINGS);
     if (mtimeMs === settingsAt) return;
     settingsAt = mtimeMs;
-    const s = JSON.parse(readFileSync(SETTINGS, 'utf8')) as { model?: unknown; effortLevel?: unknown };
+    const s = JSON.parse(readFileSync(SETTINGS, 'utf8')) as { model?: unknown; effortLevel?: unknown; env?: unknown };
     settingsAlias = typeof s.model === 'string' ? s.model : null;
     settingsEffort = typeof s.effortLevel === 'string' ? s.effortLevel : null;
+    const base = typeof s.env === 'object' && s.env !== null
+      ? (s.env as Record<string, unknown>).ANTHROPIC_BASE_URL
+      : undefined;
+    settingsBaseUrl = typeof base === 'string' ? base : null;
   } catch {
     // No settings file, or one we cannot parse — no alias, and `windowFor`
     // answers the smaller window, which is the safe read for the same reason.
@@ -235,6 +240,17 @@ export function configuredAlias(): string | null {
 export function configuredEffort(): string | null {
   readSettings();
   return settingsEffort;
+}
+
+/**
+ * Where the agents' API requests go, when the settings they load move it off
+ * Anthropic — `env.ANTHROPIC_BASE_URL`. Only this file's copy: an agent may
+ * also inherit one from the shell Herdr typed its start into, which this
+ * process cannot see.
+ */
+export function configuredBaseUrl(): string | null {
+  readSettings();
+  return settingsBaseUrl;
 }
 
 /** The two keys a per-agent switch moves, and the only ones ever written here. */

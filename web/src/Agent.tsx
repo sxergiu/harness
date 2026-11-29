@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  EFFORTS, MODELS, bashMode,
+  EFFORTS, MODELS, bashMode, retryable,
   type AgentRow, type AsideView, type BlockedView, type EffortLevel, type FeedEntry, type ForksView,
   type ModelAlias, type ShellTail,
 } from '@harness/shared';
@@ -658,9 +658,22 @@ export function AgentView(
         <div className="flex items-baseline gap-2 border-b border-red-900/60 bg-red-950/30 px-3 py-1.5">
           <span className="shrink-0 text-red-400">⚠</span>
           <span className="min-w-0 flex-1 text-red-300">{agent.error}</span>
-          <span className="shrink-0 text-neutral-600">
-            the agent is stopped — retry from the prompt below, or open the terminal
-          </span>
+          {agent.live && retryable(agent.error)
+            ? (
+              <button
+                disabled={busy !== null}
+                onClick={() => void call('continuing…', `/api/agents/${agent.paneId}/prompt`, { text: 'continue' })}
+                className="shrink-0 rounded bg-neutral-800 px-2 py-0.5 text-neutral-200 hover:bg-neutral-700 disabled:opacity-40"
+                title="Sends “continue”, which costs a turn — the request failed on the way, so the next one may not"
+              >
+                continue
+              </button>
+            )
+            : (
+              <span className="shrink-0 text-neutral-600">
+                the agent is stopped — retry from the prompt below, or open the terminal
+              </span>
+            )}
         </div>
       )}
       {agent.dormant && (

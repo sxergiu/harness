@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AGENT_SHADES, type AccountKey, type AccountView, type AgentRow, type AgentShade,
-  type KnownAccount, sameAccount, type UsageView, type WorkspaceRow,
+  type KnownAccount, retryable, sameAccount, type UsageView, type WorkspaceRow,
 } from '@harness/shared';
 import { ASSIGN, AgentView, PROMPT_ROW_H, StartingView, nameTone, pruneDrafts } from './Agent.js';
 import { useCopyOnSelect } from './copyOnSelect.js';
@@ -916,6 +916,24 @@ function Space(
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const attention = group.agents.filter(wantsAttention).length;
+  /**
+   * Fan-out fails together: one proxy hiccup stops every agent with a request in
+   * flight, and each then waits for a human. One press answers them all, and
+   * never on its own — `chrome.ts` stays the only key pressed unasked.
+   */
+  const stuck = group.agents.filter((a) => a.live && a.error !== null && retryable(a.error));
+  /** Held until every send answers, so a second press cannot queue a second `continue`. */
+  const [continuing, setContinuing] = useState(false);
+  const continueAll = (): void => {
+    setError(null);
+    setContinuing(true);
+    void Promise.allSettled(stuck.map((a) => post(`/api/agents/${a.paneId}/prompt`, { text: 'continue' })))
+      .then((results) => {
+        const failed = results.filter((r) => r.status === 'rejected').length;
+        if (failed > 0) setError(`continue failed for ${failed} of ${results.length}`);
+      })
+      .finally(() => setContinuing(false));
+  };
   const ids = group.agents.map((a) => a.paneId);
 
   /** One click, no form: the space already knows where and what to call it. */
@@ -1095,6 +1113,16 @@ function Space(
                   .catch((e: Error) => setError(e.message));
               }}
             />
+          )}
+          {stuck.length > 0 && (
+            <button
+              disabled={continuing}
+              onClick={continueAll}
+              className="shrink-0 rounded px-1 text-red-400 hover:bg-neutral-800 hover:text-red-300 disabled:opacity-40"
+              title={`Send “continue” to the ${stuck.length} agent${stuck.length === 1 ? '' : 's'} here stopped on a failed request — a turn each`}
+            >
+              continue {stuck.length}
+            </button>
           )}
           {/* Outside the hover strip too: a start takes ~4s, and it must not
               stop saying so the moment the pointer leaves the header. */}

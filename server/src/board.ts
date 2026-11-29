@@ -4,7 +4,7 @@ import {
 } from '@harness/shared';
 import { ASIDE_FORK, ASIDE_PREFIX, RUN_FORK, asideName } from './aside.js';
 import { answerChromeDialog, forgetPane as forgetChromeDialog } from './chrome.js';
-import { settleSettings } from './claudeFiles.js';
+import { configuredBaseUrl, settleSettings } from './claudeFiles.js';
 import { touchedPaths } from './diff.js';
 import { asStatus, type Herdr, type PaneInfo } from './herdr.js';
 import type { History } from './history.js';
@@ -15,7 +15,7 @@ import type { Projects } from './projects.js';
 import type { Shades } from './shades.js';
 import { SUMMARY_AGENT } from './summary.js';
 import {
-  Transcripts, activityOf, aliasDisproven, assignmentOf, contextOf, effortDisproven, effortOf, errorOf, goalOf, modelOf, todoOf, transcriptPathFor, type Entry,
+  Transcripts, activityOf, aliasDisproven, assignmentOf, contextOf, effortDisproven, effortOf, errorOf, goalOf, modelOf, todoOf, transcriptPathFor, viaProxy, type Entry,
 } from './transcript.js';
 import { USAGE_AGENT } from './usage.js';
 
@@ -653,7 +653,7 @@ export class Board {
           text: assignment.text,
           filesSince: touchedPaths(entries.slice(assignment.at)).length,
         },
-        error: errorOf(entries),
+        error: viaProxy(errorOf(entries), configuredBaseUrl()),
         model: modelOf(entries),
         effort: effortOf(entries),
         // Most specific fact about THIS pane first, else the machine default —

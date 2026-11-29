@@ -1321,6 +1321,18 @@ function ForkPanel(
         </div>
       )}
 
+      {/*
+        A fork is a real agent with no bypass, so it can stop at a Claude Code
+        dialog of its own — a tool it decided to use, most often. Its runs then
+        sit unanswered with nothing here but an amber dot, which read as a run
+        waiting for input; a run cannot wait for input at all (CLAUDE.md, `!`).
+      */}
+      {view?.paneId && view.status === 'blocked' && (
+        <div className="shrink-0">
+          <Blocked paneId={view.paneId} />
+        </div>
+      )}
+
       {failed && <div className="shrink-0 bg-amber-900/30 px-2 py-1 text-amber-300">{failed}</div>}
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-2 py-1">

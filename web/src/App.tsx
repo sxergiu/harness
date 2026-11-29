@@ -922,13 +922,17 @@ function Space(
    * never on its own — `chrome.ts` stays the only key pressed unasked.
    */
   const stuck = group.agents.filter((a) => a.live && a.error !== null && retryable(a.error));
+  /** Held until every send answers, so a second press cannot queue a second `continue`. */
+  const [continuing, setContinuing] = useState(false);
   const continueAll = (): void => {
     setError(null);
+    setContinuing(true);
     void Promise.allSettled(stuck.map((a) => post(`/api/agents/${a.paneId}/prompt`, { text: 'continue' })))
       .then((results) => {
         const failed = results.filter((r) => r.status === 'rejected').length;
         if (failed > 0) setError(`continue failed for ${failed} of ${results.length}`);
-      });
+      })
+      .finally(() => setContinuing(false));
   };
   const ids = group.agents.map((a) => a.paneId);
 
@@ -1112,8 +1116,9 @@ function Space(
           )}
           {stuck.length > 0 && (
             <button
+              disabled={continuing}
               onClick={continueAll}
-              className="shrink-0 rounded px-1 text-red-400 hover:bg-neutral-800 hover:text-red-300"
+              className="shrink-0 rounded px-1 text-red-400 hover:bg-neutral-800 hover:text-red-300 disabled:opacity-40"
               title={`Send “continue” to the ${stuck.length} agent${stuck.length === 1 ? '' : 's'} here stopped on a failed request — a turn each`}
             >
               continue {stuck.length}

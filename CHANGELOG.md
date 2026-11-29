@@ -7,6 +7,7 @@ is that there is one place to change them.
 
 | Version | |
 |---|---|
+| [0.9.0](releases/0.9.0.md) | Archive conversations per space; pictures in the feed, the file panel and the prompt; a switch for notification sounds; summary, fork and runs from the tab bar; a local proxy's failure named as the proxy's, and stuck agents continued in one press; a run fork's dialog answerable; closing an agent closes only its pane; RECENT starts collapsed |
 | [0.8.0](releases/0.8.0.md) | The macOS folder dialog in front; markdown tables in the feed; ↑/↓ between your prompts; a run has no stdin and agents are told; weekly usage bars named; task notices no longer your prompts; a closed conversation keeps its forks |
 | [0.7.0](releases/0.7.0.md) | Agents hand commands as bash blocks for ▶; preferences held by the server; auto-accept per checkout; folders agents may use without asking; ⚙ marked when a newer harness is out; ⤒ in the fork panel; dependency advisories in a clone |
 | [0.6.0](releases/0.6.0.md) | ↻ wakes agents stalled on API timeouts; ▶ runs go to a run fork; Enter no longer declines an AskUserQuestion; a conversation summary tab; the system folder picker; updating from settings; bare file references; links; a locked prompt box while starting; shades across restarts |

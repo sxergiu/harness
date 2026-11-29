@@ -1034,11 +1034,21 @@ three are verified working through that path.
   anywhere**, so a box shows what was printed and never claims success. **A run has NO
   STDIN.** Measured on 2.1.291 by driving a `claude` in a pty: inside a `!` command
   `[ -t 0 ]` is false, fd 0 is the null device, and `read -t 5` returned 1 at once rather
-  than timing out. So nothing a run does ever WAITS for input — a `[y/N]` takes its
-  default, a password prompt or a login fails outright — and there is no "stopped on a
-  prompt" state for the panel to detect or a reply box to answer. What the cockpit does
-  instead is say so, on ▶ and in the run panel, and rule 9 asks agents for the
-  non-interactive form and to name the commands that need a terminal. **Every `!` costs
+  than timing out. **Nor is there a terminal to fall back on**, which is what `sudo`,
+  `ssh`, git's credential prompt and pinentry read instead of stdin: re-measured the same
+  way, the run's shell is in a session of its own with no controlling tty (`ps` says
+  `??`), `tty` prints `not a tty`, and opening `/dev/tty` fails. So nothing a run does
+  ever WAITS for input — a `[y/N]` takes its default, a password prompt or a login fails
+  outright — and there is no "stopped on a prompt" state for the panel to detect or a
+  reply box to answer. What the cockpit does instead is say so, on ▶ and in the run
+  panel, and rule 9 asks agents for the non-interactive form and to name the commands
+  that need a terminal.
+  **What DOES stop, and read as a run waiting for input, is the run fork itself.** It is
+  a real agent started without bypass, so a tool it decides to use while answering a run
+  puts it at a permission dialog, and the run panel used to show nothing of that but an
+  amber dot. The fork panel now draws the same blocked panel the agent view does,
+  against the fork's own pane — the `/blocked`, `/keys` and `/text` routes look up no
+  board row, so they already reach a pane the board excludes. **Every `!` costs
   a model turn of whoever receives it**: it answers the output unprompted — which is why
   runs go to the fork, whose answer is the explanation, and not to the agent. `!` runs Git Bash on
   Windows, so a PowerShell block goes in as `powershell -NoProfile -Command '…'` with a `'`

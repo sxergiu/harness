@@ -11,6 +11,7 @@ import { EntryRow, Feed, Spotlit, type Step, usePromptJump } from './Feed.js';
 import type { FileViewer } from './fileRef.js';
 import { FileView } from './FileView.js';
 import { type Panels, panelsOf, rememberPanels } from './panels.js';
+import { imagesIn, type Paste, upload, withPastes } from './pastes.js';
 import { ContextMeter, Spinner, StatusDot, Working } from './Status.js';
 import { SubagentsTab } from './Subagents.js';
 import { SummaryPanel } from './Summary.js';
@@ -373,6 +374,10 @@ export function AgentView(
     if (text) drafts.set(agent.paneId, text);
     else drafts.delete(agent.paneId);
   };
+  /** Pictures already uploaded for the next prompt, named in it when it goes. */
+  const [pastes, setPastes] = useState<Paste[]>([]);
+  /** Uploads still in flight; the prompt waits for them rather than going without. */
+  const [uploading, setUploading] = useState(0);
   const [error, setError] = useState<string | null>(null);
   /** What the action in flight is doing, in words — the spinner's label. */
   const [busy, setBusy] = useState<string | null>(null);
@@ -487,11 +492,33 @@ export function AgentView(
   // draft goes at once, though: a `/clear` remounts this view before the send
   // resolves, and the new mount would otherwise come up holding it, unlocked.
   const send = async (): Promise<void> => {
-    const text = prompt.trim();
-    if (!text || lock || held) return;
+    const text = withPastes(prompt.trim(), pastes);
+    if (!text || lock || held || uploading) return;
     drafts.delete(agent.paneId);
-    if (await call('sending…', `/api/agents/${agent.paneId}/prompt`, { text })) setPrompt('');
-    else drafts.set(agent.paneId, prompt);
+    if (await call('sending…', `/api/agents/${agent.paneId}/prompt`, { text })) {
+      setPrompt('');
+      dropPastes(pastes);
+    } else drafts.set(agent.paneId, prompt);
+  };
+
+  /** A paste or a drop that carries pictures: each goes up now, and the text, if any, is left to the box. */
+  const takeImages = (data: DataTransfer | null, e: React.SyntheticEvent): void => {
+    const files = imagesIn(data);
+    if (!files.length) return;
+    e.preventDefault();
+    setError(null);
+    setUploading((n) => n + files.length);
+    for (const f of files) {
+      void upload(f)
+        .then((p) => setPastes((ps) => [...ps, p]))
+        .catch((err: Error) => setError(`could not paste that picture — ${err.message}`))
+        .finally(() => setUploading((n) => n - 1));
+    }
+  };
+
+  const dropPastes = (gone: Paste[]): void => {
+    for (const p of gone) URL.revokeObjectURL(p.thumb);
+    setPastes((ps) => ps.filter((p) => !gone.includes(p)));
   };
 
   /**
@@ -991,27 +1018,37 @@ export function AgentView(
             into Claude Code's box and submits it as ONE prompt — it does not
             split at the first newline.
           */}
-          <textarea
-            rows={1}
-            style={{ minHeight: PROMPT_ROW_H, maxHeight: `${MAX_VH}vh` }}
-            readOnly={lock !== null}
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); }
-            }}
-            placeholder={agent.launching ? STARTING_HINT : 'prompt this agent…  ⏎ sends, ⇧⏎ newline'}
-            className={`field-sizing-content min-w-0 flex-1 resize-none rounded border border-neutral-800 bg-neutral-900 px-2 py-1 ${
-              lock ? 'text-neutral-500' : 'text-neutral-200'
-            }`}
-          />
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            {(pastes.length > 0 || uploading > 0) && (
+              <PasteChips pastes={pastes} uploading={uploading} onRemove={(p) => dropPastes([p])} />
+            )}
+            <textarea
+              rows={1}
+              style={{ minHeight: PROMPT_ROW_H, maxHeight: `${MAX_VH}vh` }}
+              readOnly={lock !== null}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); }
+              }}
+              onPaste={(e) => takeImages(e.clipboardData, e)}
+              // Without this a dropped FILE is opened by the browser in place of
+              // the cockpit; dragged text keeps its default.
+              onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
+              onDrop={(e) => takeImages(e.dataTransfer, e)}
+              placeholder={agent.launching ? STARTING_HINT : 'prompt this agent…  ⏎ sends, ⇧⏎ newline, paste or drop a picture'}
+              className={`field-sizing-content min-w-0 resize-none rounded border border-neutral-800 bg-neutral-900 px-2 py-1 ${
+                lock ? 'text-neutral-500' : 'text-neutral-200'
+              }`}
+            />
+          </div>
           {lock ? (
             <span className="shrink-0 py-1"><Spinner label={lock} /></span>
           ) : held ? (
             <span className="shrink-0 py-1 text-neutral-500">{held}</span>
           ) : (
             <button
-              disabled={!prompt.trim()}
+              disabled={(!prompt.trim() && !pastes.length) || uploading > 0}
               onClick={() => void send()}
               className="rounded bg-neutral-800 px-2 py-1 text-neutral-200 disabled:opacity-40"
             >
@@ -1021,6 +1058,25 @@ export function AgentView(
         </div>
       )}
 
+    </div>
+  );
+}
+
+/** The pictures waiting to go with the next prompt, each removable before it does. */
+function PasteChips(
+  { pastes, uploading, onRemove }: { pastes: Paste[]; uploading: number; onRemove: (p: Paste) => void },
+): React.ReactElement {
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {pastes.map((p) => (
+        <span key={p.path} className="flex items-center gap-1 rounded border border-neutral-800 bg-neutral-900 p-0.5" title={p.path}>
+          <img src={p.thumb} alt="pasted" className="h-8 w-auto max-w-16 rounded-sm object-cover" />
+          <button onClick={() => onRemove(p)} className="px-1 text-neutral-500 hover:text-neutral-200" title="Leave this picture out">
+            ×
+          </button>
+        </span>
+      ))}
+      {uploading > 0 && <Spinner label="uploading…" />}
     </div>
   );
 }

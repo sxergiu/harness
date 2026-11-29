@@ -373,7 +373,11 @@ Agents run as real `claude` CLI processes started by Herdr, loading the user's o
 `permissions.allow` (`grantOf` in `claudeFiles.ts`). Nothing used to install that: the file
 was simply assumed to permit them, and on a machine where it did not every agent stopped at
 every tool call. Append-only, refused on a file it cannot parse, and a whole-tool `deny` or
-`ask` still wins and is reported rather than removed. `server/src/rules.ts`
+`ask` still wins and is reported rather than removed. The same grant carries one
+path-scoped rule, `Read(~/.harness/pastes/**)`, for pictures pasted into a prompt: measured
+with only project settings loaded, a `Read` outside the cwd is DENIED — a permission prompt
+on every paste in a live pane — and that rule admitted it. An allow of all of `Read` already
+covers it, and a whole-tool `deny` of `Read` overrides it (`covers`). `server/src/rules.ts`
 is injected via `--append-system-prompt`, and that is the entire surface. The `planner`
 those rules name is a user-level agent file (`~/.claude/agents/planner.md`) the CLI loads
 on its own, so a hand-started agent has it too — and a deleted file leaves rule 4 naming
@@ -470,6 +474,10 @@ server/src/
                       (IFileOpenDialog via PowerShell) the shim compiles and the
                       dialog has never been opened; Linux is written from docs and
                       pinned only by tests
+  pastes.ts           a picture pasted into a prompt, written under
+                      `~/.harness/pastes` for the agent to `Read` by path, and
+                      pruned after a week. Never Claude Code's own Ctrl+V,
+                      which reads the OS clipboard at keypress and races it
   usage.ts            the account's limit bars, read through an agent of our own
   ping.ts             ↻'s second job, on its own route: a FRESH agent of ours,
                       sent "ping" and closed once it answers — which wakes agents
@@ -505,7 +513,11 @@ web/src/
   Settings.tsx        rules, checkouts, the Claude files, the Herdr rule. One GET,
                       and every write answers with the whole view back
   FileView.tsx        a file the agent named, read from disk into a stack in the
-                      rightmost column, beside the fork's
+                      rightmost column, beside the fork's. An image is drawn by
+                      `<img>` from `file/raw`, never inlined — an SVG drawn that
+                      way runs no script, and the route serves it `sandbox`ed
+  pastes.ts           the prompt box's half of pasting: upload, and a canvas
+                      redraw to PNG of what the model cannot read
   panels.ts           which of those columns each pane had open, per browser.
                       Carries the cwd, because pane ids recycle
   fileRef.ts          which code spans are worth a link. NOISE control, never the

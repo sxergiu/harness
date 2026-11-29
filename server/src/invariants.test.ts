@@ -26,7 +26,7 @@ import { argsFor, DEFAULT_RULES, flatten, modelFrom, resumeArgs, rulesFor, runAr
 import { parse as parseShades } from './shades.js';
 import {
   aliasDisproven, contextOf, effortDisproven, effortOf, feedTurns, goalOf, modelOf, slugForCwd,
-  viaProxy, windowFor, type Entry,
+  imageOf, viaProxy, windowFor, type Entry,
 } from './transcript.js';
 import { answerOf, digestOf } from './summary.js';
 import { install, isNewer, sameDir } from './update.js';
@@ -485,6 +485,43 @@ test('no origin, or one without a kind, is an older Claude Code and still the hu
   }
 });
 
+// -- images in tool results -----------------------------------------------
+// Shapes as recorded by `Read` on a screenshot: the bytes in the tool_result's
+// content blocks, the size only in `toolUseResult`. Read as text, every one of
+// them rendered as nothing at all.
+
+const PNG = Buffer.from('89504e470d0a1a0a', 'hex').toString('base64');
+const image = (media_type: string) => ({ type: 'image', source: { type: 'base64', media_type, data: PNG } });
+const call = (id: string): Entry =>
+  ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Read', input: { file_path: '/repo/a.png' } }] } }) as unknown as Entry;
+const result = (id: string, content: unknown[], toolUseResult?: unknown): Entry =>
+  ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content }] }, toolUseResult }) as unknown as Entry;
+
+test('an image result is a REFERENCE on its tool row, sized where Read recorded a size', () => {
+  const read = { type: 'image', file: { type: 'image/png', dimensions: { displayWidth: 1200, displayHeight: 677 } } };
+  const [turn] = feedTurns([user('look'), call('t1'), result('t1', [image('image/png')], read)], '/repo');
+  const tool = turn.entries.find((e) => e.kind === 'tool');
+  assert.ok(tool?.kind === 'tool');
+  assert.deepEqual(tool.images, [{ toolUseId: 't1', n: 0, mediaType: 'image/png', width: 1200, height: 677 }]);
+  assert.doesNotMatch(JSON.stringify(turn), new RegExp(PNG.slice(0, 8)), 'no base64 rides the feed');
+});
+
+test('mixed text and image blocks keep both, number only the images, and refuse what the model would not take', () => {
+  const entries = [
+    call('t2'),
+    result('t2', [{ type: 'text', text: 'captured' }, image('image/jpeg'), image('image/svg+xml'), image('image/webp')]),
+  ];
+  const tool = feedTurns([user('go'), ...entries], '/repo')[0].entries.find((e) => e.kind === 'tool');
+  assert.ok(tool?.kind === 'tool');
+  assert.equal(tool.detail, 'captured');
+  assert.deepEqual(tool.images.map((i) => [i.n, i.mediaType, i.width]), [[0, 'image/jpeg', null], [1, 'image/webp', null]]);
+  // The route serves by that same numbering, decoded, and nothing past it.
+  assert.equal(imageOf(entries, 't2', 1)?.mediaType, 'image/webp');
+  assert.deepEqual(imageOf(entries, 't2', 0)?.data, Buffer.from(PNG, 'base64'));
+  assert.equal(imageOf(entries, 't2', 2), null);
+  assert.equal(imageOf(entries, 'nope', 0), null);
+});
+
 test('a block runs as itself, a PowerShell one inside bash quotes, anything else not at all', () => {
   assert.equal(bashMode('  npm test \n', 'bash'), 'npm test');
   // Bash reads `'a''b'` as `ab`: a doubled quote would vanish before PowerShell.
@@ -703,6 +740,16 @@ test('the tool grant only appends, and keeps everything of the human\'s own', ()
   // A shape we would have to guess about is never written over.
   assert.equal(grantOf({ permissions: { allow: 'Bash' } }, tools), null);
   assert.equal(grantOf([], tools), null);
+});
+
+test('a path-scoped grant is covered by all of its tool, and overridden by all of it', () => {
+  const pastes = ['Read(~/.harness/pastes/**)'];
+  assert.deepEqual(grantOf({ permissions: { allow: ['Read(*)'] } }, pastes)!.missing, []);
+  assert.deepEqual(grantOf({ permissions: { allow: ['Read'] } }, pastes)!.missing, []);
+  assert.deepEqual(grantOf({ permissions: { allow: ['Read(src/**)'] } }, pastes)!.missing, pastes);
+  assert.deepEqual(grantOf({ permissions: { deny: ['Read'] } }, pastes)!.overridden, ['Read']);
+  // Another narrowed Read rule is the human's own and says nothing about this one.
+  assert.deepEqual(grantOf({ permissions: { deny: ['Read(.env)'] } }, pastes)!.overridden, []);
 });
 
 test('the model is read past a subagent, whose requests are its own', () => {

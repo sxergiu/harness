@@ -3,7 +3,10 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, relative, sep } from 'node:path';
-import { aliasRuns, transportError, type AgentStatus, type ContextUse, type FeedEntry, type FeedTurn, type SubagentRow } from '@harness/shared';
+import {
+  aliasRuns, transportError, type AgentStatus, type ContextUse, type FeedEntry, type FeedImage, type FeedTurn,
+  type SubagentRow,
+} from '@harness/shared';
 import { configuredAlias } from './claudeFiles.js';
 import { sqlOf } from './sql.js';
 
@@ -199,6 +202,8 @@ interface Block {
   tool_use_id?: string;
   content?: unknown;
   is_error?: boolean;
+  /** An `image` block's bytes, which arrive base64 inline. */
+  source?: { type?: string; media_type?: string; data?: string };
 }
 
 function blocks(e: Entry): Block[] {
@@ -655,6 +660,50 @@ function clip(s: string, n: number): string {
   return flat.length > n ? `${flat.slice(0, n - 1)}…` : flat;
 }
 
+/**
+ * What the model accepts, and so all a tool result can hold — and all the image
+ * route will serve, since it decides the content type from this field.
+ */
+const FEED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+
+/** The result's images, in order; `n` is a position in this list. */
+function resultImages(content: unknown): Block[] {
+  if (!Array.isArray(content)) return [];
+  return (content as Block[]).filter((b) =>
+    b.type === 'image'
+    && b.source?.type === 'base64'
+    && typeof b.source.data === 'string'
+    && FEED_IMAGE_TYPES.has(b.source.media_type ?? ''));
+}
+
+/** `Read`'s own record of the size it returned; null for any other tool. */
+function imageSize(e: Entry): { width: number; height: number } | null {
+  const r = e.toolUseResult as { type?: unknown; file?: { dimensions?: Record<string, unknown> } } | null;
+  const d = r && typeof r === 'object' && r.type === 'image' ? r.file?.dimensions : undefined;
+  const width = d?.displayWidth;
+  const height = d?.displayHeight;
+  return typeof width === 'number' && typeof height === 'number' ? { width, height } : null;
+}
+
+/** The `n`th image of one tool result, decoded — what the image route serves. */
+export function imageOf(
+  entries: Entry[],
+  toolUseId: string,
+  n: number,
+): { mediaType: string; data: Buffer } | null {
+  for (const e of entries) {
+    if (e.type !== 'user') continue;
+    for (const b of blocks(e)) {
+      if (b.type !== 'tool_result' || b.tool_use_id !== toolUseId) continue;
+      const img = resultImages(b.content)[n];
+      return img?.source?.data && img.source.media_type
+        ? { mediaType: img.source.media_type, data: Buffer.from(img.source.data, 'base64') }
+        : null;
+    }
+  }
+  return null;
+}
+
 function resultText(content: unknown): string | null {
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) {
@@ -690,12 +739,27 @@ export function feedTurns(
   opts: { sidechain?: boolean } = {},
 ): FeedTurn[] {
   // Results are resolved up front so a tool row can render its own outcome.
-  const results = new Map<string, { text: string | null; ok: boolean }>();
+  const results: Results = new Map();
   for (const e of entries) {
     if (e.type !== 'user') continue;
     for (const b of blocks(e)) {
       if (b.type === 'tool_result' && b.tool_use_id) {
-        results.set(b.tool_use_id, { text: resultText(b.content), ok: !b.is_error });
+        const id = b.tool_use_id;
+        const found = resultImages(b.content);
+        // `Read` records one size for its one image; a result of several has
+        // no size per image to give, so none of them gets one.
+        const size = found.length === 1 ? imageSize(e) : null;
+        results.set(id, {
+          text: resultText(b.content),
+          ok: !b.is_error,
+          images: found.map((img, n) => ({
+            toolUseId: id,
+            n,
+            mediaType: img.source?.media_type ?? '',
+            width: size?.width ?? null,
+            height: size?.height ?? null,
+          })),
+        });
       }
     }
   }
@@ -812,9 +876,11 @@ export function feedTurns(
  * subagent transcript runs to hundreds of kilobytes and is only opened when
  * the row is expanded.
  */
+type Results = Map<string, { text: string | null; ok: boolean; images: FeedImage[] }>;
+
 function toolEntry(
   b: Block,
-  results: Map<string, { text: string | null; ok: boolean }>,
+  results: Results,
   agentMeta: SubagentMeta,
   cwd: string,
 ): FeedEntry {
@@ -841,6 +907,7 @@ function toolEntry(
     ok: outcome ? outcome.ok : null,
     sql: sqlOf(b.name ?? '', input),
     path: openablePath(input, cwd),
+    images: outcome?.images ?? [],
   };
 }
 

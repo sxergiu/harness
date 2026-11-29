@@ -110,7 +110,18 @@ export function FileView(
             ))}
           </div>
         )}
-        {file && (markdown && !raw
+        {file?.image && (
+          // Fetched by `<img>` and never inlined: an SVG drawn this way runs no
+          // script, which is the whole of what makes serving one safe. Keyed on
+          // `reload` so ↻ reads the file again rather than the browser's copy.
+          <img
+            key={reload}
+            src={`/api/agents/${paneId}/file/raw?path=${encodeURIComponent(file.path)}&r=${reload}`}
+            alt={file.relPath}
+            className="m-2 max-w-[calc(100%-1rem)] bg-[repeating-conic-gradient(var(--color-neutral-800)_0_25%,transparent_0_50%)] bg-[length:16px_16px]"
+          />
+        )}
+        {file && !file.image && (markdown && !raw
           // Threaded on, so a reference inside a document opens the next one.
           ? <div className="px-2 py-1.5"><Markdown source={file.content} viewer={viewer} /></div>
           : (

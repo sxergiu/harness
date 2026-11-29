@@ -33,6 +33,12 @@ export function App(): React.ReactElement {
   const { theme, toggle: toggleTheme } = useTheme(state.prefs);
   const copyOnSelect = useCopyOnSelect(state.prefs);
   /**
+   * Read straight off the broadcast, with no copy of its own: the server is what
+   * plays the sound, so a click it never took changed nothing, and the switch
+   * must not say it did.
+   */
+  const soundOn = state.prefs?.sound !== false;
+  /**
    * Held here rather than in the agent view: the panel is docked to this column,
    * and the agent view remounts on every `/clear`, which would drop it.
    */
@@ -220,6 +226,12 @@ export function App(): React.ReactElement {
                 title={`Copy text selected in the agent view: ${copyOnSelect.on ? 'on' : 'off'}`}
                 on={copyOnSelect.on}
                 onClick={copyOnSelect.toggle}
+              />
+              <IconButton
+                label="♪"
+                title={`Notification sounds: ${soundOn ? 'on' : 'off'} — the alerts still appear either way`}
+                on={soundOn}
+                onClick={() => void post('/api/prefs', { sound: !soundOn }).catch((e: Error) => setError(e.message))}
               />
               <IconButton
                 label="⚙"

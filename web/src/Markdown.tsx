@@ -1,6 +1,7 @@
 import { CodeBlock, type ShellRunner } from './CodeBlock.js';
 import { fileRef, type FileViewer } from './fileRef.js';
 import { ExternalLink, Linkified, urlOf } from './links.js';
+import { Reveal } from './Reveal.js';
 
 /**
  * Deliberately tiny markdown renderer — enough to make SPEC.md readable when
@@ -221,16 +222,21 @@ function inline(text: string, viewer?: FileViewer): React.ReactNode[] {
       // amber, and the amber band means something here (warnings, contention).
       // A `button` is valid inside the `p`, `li` and heading `div` above it.
       out.push(
-        ref
+        ref && viewer
           ? (
-            <button
-              key={out.length}
-              onClick={() => viewer?.open(ref)}
-              title={`Open ${ref}`}
-              className="rounded bg-neutral-800 px-1 py-0.5 text-[12px] text-amber-200 underline decoration-dotted underline-offset-2 hover:text-amber-100"
-            >
-              {body}
-            </button>
+            // The ↗ only on hover: one beside every file an agent names is noise
+            // across a whole feed. Opacity rather than `hidden`, so showing it
+            // does not reflow the line under the pointer.
+            <span key={out.length} className="group/file">
+              <button
+                onClick={() => viewer.open(ref)}
+                title={`Open ${ref}`}
+                className="rounded bg-neutral-800 px-1 py-0.5 text-[12px] text-amber-200 underline decoration-dotted underline-offset-2 hover:text-amber-100"
+              >
+                {body}
+              </button>
+              <Reveal path={ref} viewer={viewer} className="ml-0.5 opacity-0 group-hover/file:opacity-100 focus:opacity-100" />
+            </span>
           )
           : url
           ? (

@@ -462,7 +462,9 @@ server/src/
   aside.ts            side conversations forked off an agent's session: the aside,
                       and the run fork its ▶ runs go to
   notify.ts           osascript + afplay, plus a Herdr toast
-  instance.ts         the single-instance lock, and where to point the browser
+  instance.ts         the single-instance lock, and where to point the browser.
+                      Also `reveal`, the OS opener showing a file in Finder or
+                      Explorer, for a path `agentFilePath` has already admitted
   update.ts           npm's latest version, and installing it over a GLOBAL install
                       only. The route restarts into it, spawning the successor
                       after the port is closed and the lock released — any earlier
@@ -526,6 +528,8 @@ web/src/
                       Carries the cwd, because pane ids recycle
   fileRef.ts          which code spans are worth a link. NOISE control, never the
                       security one — `readAgentFile` re-checks whatever it sends
+  Reveal.tsx          the ↗ beside a file reference: one click to that file in
+                      Finder or Explorer, where clicking the reference opens it here
   Diff.tsx, Markdown.tsx, useHarness.ts
 ```
 

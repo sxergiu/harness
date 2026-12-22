@@ -599,8 +599,13 @@ export function AgentView(
         ...s,
         files: [p, ...s.files.filter((f) => f !== p)].slice(0, MAX_FILES),
       })),
+      reveal: (p) => {
+        setError(null);
+        void post(`/api/agents/${agent.paneId}/file/reveal`, { path: p })
+          .catch((e: Error) => setError(`could not show ${p} — ${e.message}`));
+      },
     }),
-    [agent.cwd],
+    [agent.cwd, agent.paneId, post],
   );
 
   /** Sends whichever command opened the box, and shuts it. */

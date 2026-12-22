@@ -15,6 +15,8 @@ export interface FileViewer {
   cwd: string;
   /** Called with the path RELATIVE to the cwd, which is what the route takes. */
   open: (relPath: string) => void;
+  /** Shows that same path selected in Finder or Explorer. */
+  reveal: (relPath: string) => void;
 }
 
 /**

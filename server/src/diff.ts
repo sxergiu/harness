@@ -321,12 +321,24 @@ const UNDRAWABLE_IMAGES = new Set(['.tif', '.tiff', '.heic', '.heif', '.psd', '.
 export async function readAgentImage(
   cwd: string, requested: string, touched: string[],
 ): Promise<{ type: string; data: Buffer }> {
-  const path = await resolveAgentFile(cwd, requested, touched);
-  if (typeof path !== 'string') throw new Error('that reference names several files');
+  const path = await agentFilePath(cwd, requested, touched);
   const type = IMAGE_TYPES[extname(path).toLowerCase()];
   if (!type) throw new Error('that file is not an image');
   capped(path);
   return { type, data: readFileSync(path) };
+}
+
+/**
+ * The one file a reference names, for a caller that cannot offer a choice — the
+ * raw image route, and revealing it in the file manager, which discloses where a
+ * file is just as a read discloses what is in it.
+ */
+export async function agentFilePath(
+  cwd: string, requested: string, touched: string[],
+): Promise<string> {
+  const path = await resolveAgentFile(cwd, requested, touched);
+  if (typeof path !== 'string') throw new Error('that reference names several files — open it to choose one');
+  return path;
 }
 
 /** The one resolution and containment check every read of an agent's file goes through. */

@@ -3,6 +3,7 @@ import type { FileCandidates, FileContent } from '@harness/shared';
 import type { FileViewer } from './fileRef.js';
 import { highlight } from './highlight.js';
 import { Markdown } from './Markdown.js';
+import { Reveal } from './Reveal.js';
 import { Spinner } from './Status.js';
 import { useApi } from './useHarness.js';
 
@@ -74,6 +75,8 @@ export function FileView(
             {raw ? 'rendered' : 'source'}
           </button>
         )}
+        {/* The resolved path, so a bare `index.ts` the panel found is the one shown. */}
+        {file && <Reveal path={file.relPath} viewer={viewer} />}
         <button
           onClick={() => setReload((n) => n + 1)}
           className="text-neutral-500 hover:text-neutral-200"

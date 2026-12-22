@@ -24,13 +24,13 @@ import {
   grantPermissions, hold, installClaudeFiles, mayTrust, permissionsState, pinnedAlias,
   setDirectory, setPinnedAlias, settleSettings, trustFolder, type PermissionsOutcome,
 } from './claudeFiles.js';
-import { buildAgentDiff, readAgentFile, readAgentImage, touchedPaths } from './diff.js';
+import { agentFilePath, buildAgentDiff, readAgentFile, readAgentImage, touchedPaths } from './diff.js';
 import { Herdr, shellTail } from './herdr.js';
 import { herdrRuleState, installHerdrRule, type HerdrRuleOutcome } from './herdrRules.js';
 import { History } from './history.js';
 import { log, logError, logStart } from './log.js';
 import {
-  HEALTH_PATH, claim, openBrowser, pageOf, release, running, shouldOpen, urlFor, type Health,
+  HEALTH_PATH, claim, openBrowser, pageOf, release, reveal, running, shouldOpen, urlFor, type Health,
 } from './instance.js';
 import { admits } from './origin.js';
 import { cancelPick, pickDir, picking } from './picker.js';
@@ -499,6 +499,27 @@ app.get<{ Params: { paneId: string }; Querystring: { path?: string } }>(
     } catch (err) {
       return reply.code(409).send({ error: (err as Error).message });
     }
+  },
+);
+
+/**
+ * Shows that same file selected in Finder or Explorer, through the same check
+ * as reading it.
+ */
+app.post<{ Params: { paneId: string }; Body: { path?: unknown } }>(
+  '/api/agents/:paneId/file/reveal',
+  async (req, reply) => {
+    const row = board.row(req.params.paneId);
+    if (!row) return reply.code(404).send({ error: 'no such agent' });
+    const requested = typeof req.body?.path === 'string' ? req.body.path : '';
+    let path: string;
+    try {
+      path = await agentFilePath(row.cwd, requested, touchedPaths(board.entries(req.params.paneId)));
+    } catch (err) {
+      return reply.code(409).send({ error: (err as Error).message });
+    }
+    await reveal(path);
+    return { ok: true };
   },
 );
 

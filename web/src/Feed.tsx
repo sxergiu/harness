@@ -4,6 +4,7 @@ import { CodeBlock, ShellOutput, type ShellRunner } from './CodeBlock.js';
 import type { FileViewer } from './fileRef.js';
 import { Linkified } from './links.js';
 import { Markdown } from './Markdown.js';
+import { Reveal } from './Reveal.js';
 import { Spinner } from './Status.js';
 import { useApi } from './useHarness.js';
 
@@ -490,6 +491,9 @@ export function EntryRow(
                 </span>
               )
               : <span className="ml-2 truncate text-neutral-600">{entry.summary}</span>}
+            {entry.path && viewer && (
+              <Reveal path={entry.path} viewer={viewer} className="ml-1 shrink-0 opacity-0 group-hover/row:opacity-100 focus:opacity-100" />
+            )}
             {entry.ok === false && <span className="ml-2 text-red-400">✗</span>}
             {entry.ok === true && <span className="ml-2 text-emerald-600">✓</span>}
             {/* No result yet: the call is still running, or waiting on you. */}
@@ -552,7 +556,7 @@ function Collapsible(
     <div className="my-0.5">
       <button
         onClick={onToggle}
-        className="flex w-full items-center gap-1 text-left hover:bg-neutral-900"
+        className="group/row flex w-full items-center gap-1 text-left hover:bg-neutral-900"
       >
         <span className="shrink-0 text-neutral-700">{open ? '▾' : '▸'}</span>
         {head}

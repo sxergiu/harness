@@ -180,20 +180,47 @@ async function responds(url: string): Promise<boolean> {
   }
 }
 
+const OPENER = process.platform === 'darwin' ? 'open'
+  : process.platform === 'win32' ? 'explorer'
+  : 'xdg-open';
+
 /**
  * Opens the cockpit. Used by BOTH the start path and the already-running path,
  * which is the whole reason it lives here: a second invocation should land you
  * in the harness you already have rather than tell you off.
  */
 export function openBrowser(url: string): void {
-  const cmd = process.platform === 'darwin' ? 'open'
-    : process.platform === 'win32' ? 'explorer'
-    : 'xdg-open';
   try {
-    const p = spawn(cmd, [url], { detached: true, stdio: 'ignore' });
+    const p = spawn(OPENER, [url], { detached: true, stdio: 'ignore' });
     // A headless box has no opener, and that must not take the server with it —
     // the URL is on stdout regardless.
     p.on('error', () => {});
     p.unref();
   } catch { /* ignore */ }
+}
+
+/**
+ * Shows a file selected in Finder or Explorer. Unlike `openBrowser` a missing
+ * opener is reported, because somebody pressed something and is waiting for a
+ * window. Settles on `spawn`, never on the exit: `explorer` exits 1 when it
+ * succeeds.
+ *
+ * Windows takes the argument VERBATIM, since explorer parses its own command
+ * line and wants `/select,"C:\a b\c"` — Node's quoting would wrap the whole
+ * thing. A Windows path cannot contain `"`, so nothing can close that quote.
+ * Linux has no standard way to select a file, so it opens the folder.
+ */
+export function reveal(path: string): Promise<void> {
+  const args = process.platform === 'darwin' ? ['-R', path]
+    : process.platform === 'win32' ? [`/select,"${path}"`]
+    : [dirname(path)];
+  return new Promise((resolve, reject) => {
+    const p = spawn(OPENER, args, {
+      detached: true,
+      stdio: 'ignore',
+      windowsVerbatimArguments: process.platform === 'win32',
+    });
+    p.on('spawn', () => { p.unref(); resolve(); });
+    p.on('error', (err) => reject(new Error(`could not start ${OPENER}: ${err.message}`)));
+  });
 }

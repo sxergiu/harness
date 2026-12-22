@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { AgentDiff, DiffFile, DiffHunk, DiffLine, FileContent } from '@harness/shared';
 import type { FileViewer } from './fileRef.js';
 import { highlight } from './highlight.js';
+import { Reveal } from './Reveal.js';
 import { Spinner } from './Status.js';
 import { useApi } from './useHarness.js';
 
@@ -269,6 +270,7 @@ function FileDiff(
             >
               view
             </button>
+            <Reveal path={file.relPath} viewer={viewer} className="shrink-0 text-[11px]" />
             <CopyFile key={file.path} paneId={paneId} file={file} />
           </>
         )}

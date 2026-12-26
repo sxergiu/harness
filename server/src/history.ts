@@ -15,6 +15,7 @@ import type { AgentRow, ForkRef } from '@harness/shared';
 
 const PATH = join(homedir(), '.harness', 'recent.json');
 const LIMIT = 100;
+type Source = 'pane' | 'archive';
 
 /**
  * Bumped when the shape changes in a way an older reader would misread. Unlike
@@ -39,15 +40,16 @@ export class History {
     return this.rows;
   }
 
-  /** Called when a pane disappears. Most recently closed first. */
-  remember(row: AgentRow): void {
-    // `aside` goes with `contendedWith`, and for the same reason: a fork's
-    // status was a claim about now, and a closed agent cannot be forked again.
-    // `forks` stays: it is a record of which sessions those forks ran under,
-    // and the only way back to their transcripts once the panes are gone.
-    const dead: AgentRow = { ...row, live: false, dormant: false, stalled: false, contendedWith: [], aside: null };
-    this.rows = [dead, ...this.rows.filter((r) => r.paneId !== row.paneId)].slice(0, LIMIT);
-    this.save();
+  /**
+   * Answers the id the browser should follow. A vanished pane is worth keeping
+   * even just in memory. An archive is about to be deleted on the strength of
+   * this answer, so leave it where it is if RECENT could not be written.
+   */
+  remember(row: AgentRow, source: Source = 'pane'): string | null {
+    const rows = remembered(this.rows, row, source);
+    if (!this.save(rows) && source === 'archive') return null;
+    this.rows = rows;
+    return rows[0].paneId;
   }
 
   /** Drop one closed agent from the list. */
@@ -68,12 +70,28 @@ export class History {
     this.save();
   }
 
-  private save(): void {
+  private save(rows = this.rows): boolean {
     try {
       mkdirSync(dirname(PATH), { recursive: true });
-      writeFileSync(PATH, JSON.stringify({ version: VERSION, rows: this.rows }, null, 2));
-    } catch { /* history is a convenience; never let it break the server */ }
+      writeFileSync(PATH, JSON.stringify({ version: VERSION, rows }, null, 2));
+      return true;
+    } catch {
+      return false;
+    }
   }
+}
+
+/** Most recently closed first. */
+export function remembered(rows: AgentRow[], row: AgentRow, source: Source): AgentRow[] {
+  // Herdr recycles pane ids. Reusing one here could displace a closed row or
+  // hide the restored one behind a live pane. Every archive has a session id.
+  const paneId = source === 'archive' ? `recent-${row.sessionUuid}` : row.paneId;
+  // `aside` goes with `contendedWith`, and for the same reason: a fork's
+  // status was a claim about now, and a closed agent cannot be forked again.
+  // `forks` stays: it is a record of which sessions those forks ran under,
+  // and the only way back to their transcripts once the panes are gone.
+  const dead: AgentRow = { ...row, paneId, live: false, dormant: false, stalled: false, contendedWith: [], aside: null };
+  return [dead, ...rows.filter((r) => r.paneId !== paneId)].slice(0, LIMIT);
 }
 
 /**

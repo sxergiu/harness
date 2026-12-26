@@ -15,7 +15,7 @@ import {
   announces, backoffMs, enterDeclines, paneTookText, promptBoxHolds, returnedToShell, shellTail, staleServerWarning,
   type PaneInfo,
 } from './herdr.js';
-import { parse as parseRecent } from './history.js';
+import { parse as parseRecent, remembered } from './history.js';
 import { copyPlan, parseEntry } from './archive.js';
 import { isOurs, merge, versionOf } from './herdrRules.js';
 import { shouldOpen, type Running } from './instance.js';
@@ -1014,6 +1014,31 @@ test('an archived row reads from the COPY, under its own id, never from the path
   // Laid out as Claude's project directory, so the path derivations hold.
   assert.equal(subagentDirFor(entry.served.transcriptPath!), join(`/arch/${U}`, U, 'subagents'));
   assert.equal(besideTranscript(entry.served.transcriptPath!, F), join(`/arch/${U}`, `${F}.jsonl`));
+});
+
+test('unarchiving survives the old pane id being in RECENT, live, and closed again', () => {
+  const entry = parseEntry(`/arch/${U}`, U, kept(original), true)!;
+  const other = { ...entry.original, name: 'other', sessionUuid: F, transcriptPath: `/repo/${F}.jsonl` };
+  const rows = remembered([other], entry.original, 'archive');
+  const [restored] = rows;
+  assert.deepEqual(rows.map((r) => r.sessionUuid), [U, F]);
+  assert.equal(restored.transcriptPath, original.transcriptPath);
+  assert.notEqual(restored.paneId, entry.served.paneId);
+  // A live pane hides a RECENT row with the same id and wins selection over it.
+  assert.notEqual(restored.paneId, other.paneId);
+
+  const closed = remembered(rows, { ...other, name: 'next' }, 'pane');
+  assert.deepEqual(closed.map((r) => r.name), ['next', 'kept']);
+});
+
+test('two archives of the same pane keep separate rows, even after a restore is retried', () => {
+  const first = parseEntry('/a', U, kept(original), true)!.original;
+  const other = { ...original, sessionUuid: F, transcriptPath: `/repo/${F}.jsonl` };
+  const second = parseEntry('/b', F, kept(other), true)!.original;
+  const rows = remembered([], first, 'archive');
+  const both = remembered(rows, second, 'archive');
+  assert.deepEqual(both.map((r) => r.sessionUuid), [F, U]);
+  assert.deepEqual(remembered(both, first, 'archive'), [rows[0], both[0]]);
 });
 
 test('an archive entry it cannot trust is null — for the loader to report, not to serve', () => {

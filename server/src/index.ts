@@ -978,11 +978,14 @@ app.post<{ Params: { paneId: string } }>('/api/archive/:paneId/restore', async (
       error: 'the original transcript has been pruned, so the archive is the only copy left — it stays archived',
     });
   }
-  history.remember(original);
+  const paneId = history.remember(original, 'archive');
+  if (paneId === null) {
+    return reply.code(503).send({ error: 'could not save RECENT, so the conversation stays archived' });
+  }
   archive.remove(req.params.paneId);
   broadcast({ type: 'recent', recent: board.recent() });
   broadcast({ type: 'archive', archive: archive.view() });
-  return { paneId: original.paneId };
+  return { paneId };
 });
 
 app.post<{ Params: { paneId: string } }>('/api/archive/:paneId/delete', async (req, reply) => {
